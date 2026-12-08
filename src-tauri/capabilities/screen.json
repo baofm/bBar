@@ -1,0 +1,11 @@
+{
+  "identifier": "screen",
+  "description": "屏幕交互选择覆盖窗口",
+  "windows": [
+    "screen-*"
+  ],
+  "permissions": [
+    "allow-finish-screen-selection",
+    "allow-preview-screen-color"
+  ]
+}

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>插件基座验收</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="probe.js" defer></script>
+</head>
+<body>
+  <header><div><h1>插件基座验收</h1><p>只测试通用 SDK；本页未授权原生程序或直接打开文件。</p></div><span class="tag">Alpha 23</span></header>
+  <section>
+    <div class="section-heading"><h2>权限与身份隔离</h2><button id="run-negative" type="button">重跑隔离检查</button></div>
+    <p>加载后自动检查未声明来源、非法协议、未知方法、伪造身份及宿主管理接口。</p>
+    <p id="negative-summary" class="summary" role="status">准备自动检查…</p>
+    <ol id="negative-results" class="results"></ol>
+  </section>
+  <section>
+    <div class="section-heading"><h2>本地开发调试</h2><button id="debug-breakpoint" type="button">触发调试断点</button></div>
+    <p>先在顶部启用开发调试，再触发断点并保持暂停超过 10 秒。继续运行后，确认宿主没有误判故障；测试完成后再结束调试。</p>
+    <p id="debug-result" class="summary" role="status">等待触发断点</p>
+  </section>
+  <section>
+    <div class="section-heading"><h2>文件与剪贴板</h2><span class="subtle">由按钮显式触发</span></div>
+    <p>先导出固定测试文本，再导入该文件检查往返内容。也可导入带 UTF-8 BOM 的副本；取消对话框应正常返回 null。</p>
+    <div class="buttons"><button id="import-text" type="button">导入测试文本</button><button id="export-text" type="button">导出固定测试文本</button><button id="read-clipboard" type="button">读取剪贴板</button></div>
+    <p>剪贴板检查前，请手动复制以下固定样本：</p>
+    <code id="clipboard-sample" class="sample" tabindex="0">bBar foundation clipboard sample</code>
+    <ol id="manual-results" class="results"></ol>
+  </section>
+  <section>
+    <div class="section-heading"><h2>本机 HTTP</h2><button id="run-http" type="button">运行 HTTP 验收</button></div>
+    <p>仅授权 <code>http://127.0.0.1:53329</code>。先启动配套测试服务，再检查正常响应、418 状态、超时、响应上限和重定向。</p>
+    <p id="http-summary" class="summary" role="status">尚未运行</p>
+    <ol id="http-results" class="results"></ol>
+    <div class="long-request"><button id="long-request" type="button">发起长请求并验证退出取消</button><p id="long-request-hint" role="status">请求 /slow 后请在 5 秒内返回首页；在测试服务侧确认连接被取消。</p></div>
+  </section>
+  <footer><p>界面和日志只记录检查结果、字节长度及固定样本是否一致，不展示或保存导入文本与剪贴板内容。</p><p id="log-status" role="status">验收结果同步写入此插件的运行日志。</p></footer>
+</body>
+</html>

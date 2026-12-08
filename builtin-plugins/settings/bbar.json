@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 2,
+  "id": "bbar.settings",
+  "name": "bBar 设置",
+  "description": "内置管理中心：应用设置、插件、扩展服务、数据与更新。随 bBar 更新，不可停用或卸载。",
+  "version": "0.2.0",
+  "author": "bBar",
+  "engines": { "bbar": ">=0.2.0", "api": "2" },
+  "main": "index.html",
+  "permissions": [],
+  "instance": { "mode": "single" },
+  "features": [{ "code": "settings", "title": "设置", "instructions": [{ "id": "open", "label": "bBar 设置", "trigger": { "type": "command" } }] }]
+}

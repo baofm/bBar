@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "test.bbar.permission-probe",
+  "name": "权限隔离验证",
+  "version": "1.0.0",
+  "description": "仅用于开发验收：验证插件桥接、权限拒绝与存储隔离。",
+  "author": "bBar development",
+  "main": "index.html",
+  "engines": { "bbar": ">=0.1.0-alpha.23, <1.0.0", "api": "1" },
+  "permissions": ["storage:plugin"],
+  "features": [{ "code": "probe", "title": "权限隔离验证", "commands": ["permission-probe"] }]
+}

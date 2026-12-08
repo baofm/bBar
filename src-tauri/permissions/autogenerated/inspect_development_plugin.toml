@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-inspect-development-plugin"
+description = "Enables the inspect_development_plugin command without any pre-configured scope."
+commands.allow = ["inspect_development_plugin"]
+
+[[permission]]
+identifier = "deny-inspect-development-plugin"
+description = "Denies the inspect_development_plugin command without any pre-configured scope."
+commands.deny = ["inspect_development_plugin"]

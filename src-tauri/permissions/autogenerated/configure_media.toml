@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-configure-media"
+description = "Enables the configure_media command without any pre-configured scope."
+commands.allow = ["configure_media"]
+
+[[permission]]
+identifier = "deny-configure-media"
+description = "Denies the configure_media command without any pre-configured scope."
+commands.deny = ["configure_media"]

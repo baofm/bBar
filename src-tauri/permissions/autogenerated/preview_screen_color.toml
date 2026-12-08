@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-preview-screen-color"
+description = "Enables the preview_screen_color command without any pre-configured scope."
+commands.allow = ["preview_screen_color"]
+
+[[permission]]
+identifier = "deny-preview-screen-color"
+description = "Denies the preview_screen_color command without any pre-configured scope."
+commands.deny = ["preview_screen_color"]

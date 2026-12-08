@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-floating-ball-ready"
+description = "Enables the floating_ball_ready command without any pre-configured scope."
+commands.allow = ["floating_ball_ready"]
+
+[[permission]]
+identifier = "deny-floating-ball-ready"
+description = "Denies the floating_ball_ready command without any pre-configured scope."
+commands.deny = ["floating_ball_ready"]

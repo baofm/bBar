@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-super-panel"
+description = "Enables the get_super_panel command without any pre-configured scope."
+commands.allow = ["get_super_panel"]
+
+[[permission]]
+identifier = "deny-get-super-panel"
+description = "Denies the get_super_panel command without any pre-configured scope."
+commands.deny = ["get_super_panel"]

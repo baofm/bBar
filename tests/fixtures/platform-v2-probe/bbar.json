@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 2,
+  "id": "test.bbar.platform",
+  "name": "平台验收插件",
+  "description": "隔离验收数据，不安装到日常宿主",
+  "version": "1.0.0",
+  "engines": {
+    "bbar": ">=0.1.0-alpha.29, <1.0.0",
+    "api": "2"
+  },
+  "main": "index.html",
+  "permissions": [
+    "storage:plugin",
+    "files:binary",
+    "files:directory",
+    "files:write",
+    "features:manage",
+    "plugins:redirect",
+    "system:context",
+    "system:notify",
+    "system:open",
+    "screen:capture",
+    "media:image",
+    "media:process",
+    "credentials:store",
+    "ai:invoke",
+    "schedule:manage",
+    "tools:register",
+    "clipboard:read",
+    "clipboard:write",
+    "input:simulate"
+  ],
+  "instance": {
+    "mode": "single"
+  },
+  "features": [
+    {
+      "code": "main",
+      "title": "平台验收",
+      "instructions": [
+        {
+          "id": "open",
+          "label": "平台验收",
+          "trigger": {
+            "type": "command"
+          }
+        }
+      ]
+    },
+    {
+      "code": "search",
+      "title": "动态验收",
+      "search": true,
+      "background": true,
+      "instructions": [
+        {
+          "id": "text",
+          "label": "动态验收",
+          "trigger": {
+            "type": "regex",
+            "pattern": "^probe",
+            "maxLength": 200
+          }
+        }
+      ]
+    },
+    {
+      "code": "task",
+      "title": "后台验收",
+      "background": true,
+      "instructions": [
+        {
+          "id": "open",
+          "label": "后台验收",
+          "trigger": {
+            "type": "command"
+          }
+        }
+      ]
+    }
+  ]
+}

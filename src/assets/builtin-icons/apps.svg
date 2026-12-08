@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none" role="img" aria-label="本地启动"><rect x="3.5" y="5" width="28" height="24" rx="2.8" fill="#5C9FEE"/>
+    <rect x="6.2" y="12" width="22.6" height="14.2" rx=".8" fill="#BDE1FF"/>
+    <circle cx="7.8" cy="8.5" r="1" fill="#E5F4FF"/><circle cx="11.3" cy="8.5" r="1" fill="#E5F4FF"/>
+    <path d="M18 31 29 20m-8 0h8v8" fill="none" stroke="#fff" stroke-width="5.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M18 31 29 20m-8 0h8v8" fill="none" stroke="#F5AA55" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>

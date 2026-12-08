@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-super-panel-ready"
+description = "Enables the super_panel_ready command without any pre-configured scope."
+commands.allow = ["super_panel_ready"]
+
+[[permission]]
+identifier = "deny-super-panel-ready"
+description = "Denies the super_panel_ready command without any pre-configured scope."
+commands.deny = ["super_panel_ready"]

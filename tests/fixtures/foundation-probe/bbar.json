@@ -1,0 +1,13 @@
+{
+  "$schema": "../../../bbar-plugin-dev/sdk/bbar.schema.json",
+  "schemaVersion": 1,
+  "id": "test.bbar.foundation-probe",
+  "name": "插件基座验收",
+  "version": "1.0.0",
+  "description": "开发验收：检查文本文件、剪贴板、HTTP 授权与插件身份隔离。",
+  "author": "bBar development",
+  "engines": { "bbar": ">=0.1.0-alpha.23, <1.0.0", "api": "1" },
+  "main": "index.html",
+  "permissions": ["clipboard:read", "files:read", "files:write", "http:http://127.0.0.1:53329", "storage:plugin"],
+  "features": [{ "code": "probe", "title": "插件基座验收", "commands": ["foundation-probe", "基座验收"] }]
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-plugin-debugging"
+description = "Enables the set_plugin_debugging command without any pre-configured scope."
+commands.allow = ["set_plugin_debugging"]
+
+[[permission]]
+identifier = "deny-set-plugin-debugging"
+description = "Denies the set_plugin_debugging command without any pre-configured scope."
+commands.deny = ["set_plugin_debugging"]

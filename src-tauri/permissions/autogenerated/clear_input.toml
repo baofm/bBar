@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-clear-input"
+description = "Enables the clear_input command without any pre-configured scope."
+commands.allow = ["clear_input"]
+
+[[permission]]
+identifier = "deny-clear-input"
+description = "Denies the clear_input command without any pre-configured scope."
+commands.deny = ["clear_input"]

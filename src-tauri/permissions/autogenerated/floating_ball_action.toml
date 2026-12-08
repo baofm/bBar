@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-floating-ball-action"
+description = "Enables the floating_ball_action command without any pre-configured scope."
+commands.allow = ["floating_ball_action"]
+
+[[permission]]
+identifier = "deny-floating-ball-action"
+description = "Denies the floating_ball_action command without any pre-configured scope."
+commands.deny = ["floating_ball_action"]

@@ -1,0 +1,19 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "plugin",
+  "description": "Plugin webviews can only use the identity-scoped plugin bridge",
+  "webviews": [
+    "plugin-*"
+  ],
+  "remote": {
+    "urls": [
+      "bbar-plugin://*",
+      "http://bbar-plugin.*",
+      "https://bbar-plugin.*"
+    ]
+  },
+  "permissions": [
+    "allow-plugin-request",
+    "allow-management-request"
+  ]
+}

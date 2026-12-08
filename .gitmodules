@@ -1,0 +1,3 @@
+﻿[submodule "bbar-plugin-dev"]
+	path = bbar-plugin-dev
+	url = ../bbar-plugin-dev.git

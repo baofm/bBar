@@ -1,0 +1,18 @@
+{
+  "$schema": "../../../bbar-plugin-dev/sdk/bbar.schema.json",
+  "schemaVersion": 1,
+  "id": "test.bbar.platform-probe",
+  "name": "插件平台验收",
+  "version": "1.0.0",
+  "description": "开发验收：结构化错误、取消、生命周期、二进制句柄和原生后台任务。",
+  "author": "bBar development",
+  "engines": { "bbar": ">=0.1.0-alpha.24, <1.0.0", "api": "1" },
+  "main": "index.html",
+  "permissions": ["files:binary", "storage:plugin", "native:run", "http:http://127.0.0.1:53329"],
+  "native": { "executable": "native/platform-probe.exe", "platform": "windows-x86_64", "background": true },
+  "features": [
+    { "code": "text", "title": "插件平台验收", "commands": ["platform-probe", "平台验收"] },
+    { "code": "files", "title": "验收所选文件", "commands": ["验收文件"], "matches": [{ "type": "files" }] },
+    { "code": "image", "title": "验收输入图片", "commands": ["验收图片"], "matches": [{ "type": "image" }, { "type": "files", "extensions": ["png", "jpg", "jpeg", "gif", "webp"] }] }
+  ]
+}

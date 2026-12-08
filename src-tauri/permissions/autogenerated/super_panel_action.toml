@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-super-panel-action"
+description = "Enables the super_panel_action command without any pre-configured scope."
+commands.allow = ["super_panel_action"]
+
+[[permission]]
+identifier = "deny-super-panel-action"
+description = "Denies the super_panel_action command without any pre-configured scope."
+commands.deny = ["super_panel_action"]

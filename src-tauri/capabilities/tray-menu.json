@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "tray-menu",
+  "description": "Trusted tray and floating ball menus with menu actions and appearance access",
+  "webviews": ["tray-menu", "floating-ball-menu"],
+  "permissions": [
+    "core:app:allow-version",
+    "core:event:allow-listen", "core:event:allow-unlisten",
+    "allow-get-window-appearance", "allow-tray-menu-ready", "allow-tray-menu-action"
+  ]
+}

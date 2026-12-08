@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-start-right-drag"
+description = "Enables the start_right_drag command without any pre-configured scope."
+commands.allow = ["start_right_drag"]
+
+[[permission]]
+identifier = "deny-start-right-drag"
+description = "Denies the start_right_drag command without any pre-configured scope."
+commands.deny = ["start_right_drag"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-execute-super-panel-item"
+description = "Enables the execute_super_panel_item command without any pre-configured scope."
+commands.allow = ["execute_super_panel_item"]
+
+[[permission]]
+identifier = "deny-execute-super-panel-item"
+description = "Denies the execute_super_panel_item command without any pre-configured scope."
+commands.deny = ["execute_super_panel_item"]

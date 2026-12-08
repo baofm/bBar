@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-super-panel-error"
+description = "Enables the get_super_panel_error command without any pre-configured scope."
+commands.allow = ["get_super_panel_error"]
+
+[[permission]]
+identifier = "deny-get-super-panel-error"
+description = "Denies the get_super_panel_error command without any pre-configured scope."
+commands.deny = ["get_super_panel_error"]

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none" role="img" aria-label="快捷方式"><rect x="3.5" y="8.5" width="29" height="20" rx="3" stroke="#8492A7" stroke-width="2.2"/>
+    <g fill="#5799F1"><rect x="7.3" y="12.5" width="3.8" height="3.5" rx=".7"/><rect x="13.1" y="12.5" width="3.8" height="3.5" rx=".7"/><rect x="18.9" y="12.5" width="3.8" height="3.5" rx=".7"/><rect x="24.7" y="12.5" width="3.8" height="3.5" rx=".7"/>
+    <rect x="7.3" y="18.2" width="3.8" height="3.5" rx=".7"/><rect x="13.1" y="18.2" width="3.8" height="3.5" rx=".7"/><rect x="18.9" y="18.2" width="3.8" height="3.5" rx=".7"/></g>
+    <path d="M13 25h10" stroke="#8492A7" stroke-width="2" stroke-linecap="round"/>
+    <path d="M28 18v3.2h-2.4" stroke="#5799F1" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>

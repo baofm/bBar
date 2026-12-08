@@ -1,0 +1,46 @@
+.session-list { display: grid; gap: 8px; }
+.session-row { display: flex; align-items: center; gap: 12px; padding: 15px; border: 1px solid var(--line-soft); border-radius: 12px; background: var(--surface-card); box-shadow: var(--card-shadow); }
+.session-row > svg { color: var(--accent); }
+.session-row > .session-failed { color: var(--danger); }
+.session-row-info { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 5px; }
+.session-row-info strong, .session-row-info span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.session-row-info strong { font-size: 13px; font-weight: 500; }
+.session-row-info span { color: var(--subtle); font-size: 11px; }
+.session-list-error { color: var(--danger); margin-bottom: 16px; }
+.data-backup-actions { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+.data-scope-note { color: var(--muted); font-size: 12px; line-height: 1.6; margin: 10px 0 16px; }
+.plugin-data-list { display: grid; gap: 11px; }
+.plugin-data-card { padding: 16px; border: 1px solid var(--line-soft); border-radius: 12px; background: var(--surface-card); box-shadow: var(--card-shadow); }
+.plugin-data-heading { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.plugin-data-heading h2 { font-size: 13px; font-weight: 600; margin: 0 0 4px; }
+.plugin-data-card code { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.data-usage { color: var(--muted); margin-top: 11px; font-size: 12px; }
+.plugin-data-card details { margin-top: 10px; font-size: 12px; color: var(--muted); }
+.plugin-data-card summary { cursor: pointer; margin-bottom: 5px; }
+.restore-points { margin-top: 25px; }
+.restore-points h2 { display: flex; align-items: center; gap: 6px; }
+.restore-point { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 13px 0; border-bottom: 1px solid var(--line-soft); }
+.restore-point strong { font-size: 12px; }
+.restore-point p { color: var(--muted); font-size: 12px; margin-top: 5px; }
+.data-option { display: flex; gap: 9px; align-items: flex-start; padding: 11px 0; cursor: pointer; line-height: 1.6; font-size: 12px; }
+.data-option input { accent-color: var(--accent); margin: 4px 0 0; }
+.data-option small { display: block; color: var(--muted); font-size: 11px; }
+.data-option:has(input:disabled) { color: var(--subtle); cursor: default; }
+.restore-selection { margin-top: 8px; border-top: 1px solid var(--line-soft); }
+.data-warning { padding: 13px; border: 1px solid color-mix(in srgb, var(--orange) 38%, var(--line-soft)); border-radius: 10px; margin-bottom: 15px; font-size: 12px; background: color-mix(in srgb, var(--orange) 6%, transparent); }
+.data-warning p { margin: 8px 0; color: var(--muted); }
+.native-processes { margin-top: 28px; }
+.native-process { padding: 16px; margin-top: 12px; border: 1px solid var(--line-soft); border-radius: 12px; background: var(--surface-card); box-shadow: var(--card-shadow); }
+.native-process h2 { display: flex; align-items: center; gap: 7px; margin: 0; font-size: 13px; font-weight: 600; }
+.native-process p { color: var(--muted); font-size: 12px; line-height: 1.6; margin-top: 7px; overflow-wrap: anywhere; }
+.native-process-details { margin-top: 12px; color: var(--muted); font-size: 12px; }
+.native-process-details summary { cursor: pointer; }
+.native-task-list { margin-top: 12px; max-height: 360px; overflow: auto; }
+.native-task { padding: 12px 0; border-top: 1px solid var(--line-soft); }
+.native-task-heading { display: flex; align-items: center; gap: 12px; font-size: 12px; }
+.native-task-heading strong { flex: 1; overflow-wrap: anywhere; }
+.native-task-heading span { color: var(--muted); }
+.native-task-heading .session-failed { color: var(--danger); }
+.native-task progress { display: block; width: 100%; height: 5px; margin-top: 9px; accent-color: var(--accent); }
+.native-task progress::-webkit-progress-bar { background: var(--surface-inset); border-radius: 3px; }
+.native-task progress::-webkit-progress-value { background: var(--accent); border-radius: 3px; }

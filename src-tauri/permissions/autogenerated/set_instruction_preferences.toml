@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-instruction-preferences"
+description = "Enables the set_instruction_preferences command without any pre-configured scope."
+commands.allow = ["set_instruction_preferences"]
+
+[[permission]]
+identifier = "deny-set-instruction-preferences"
+description = "Denies the set_instruction_preferences command without any pre-configured scope."
+commands.deny = ["set_instruction_preferences"]

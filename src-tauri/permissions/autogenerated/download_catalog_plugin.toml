@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-download-catalog-plugin"
+description = "Enables the download_catalog_plugin command without any pre-configured scope."
+commands.allow = ["download_catalog_plugin"]
+
+[[permission]]
+identifier = "deny-download-catalog-plugin"
+description = "Denies the download_catalog_plugin command without any pre-configured scope."
+commands.deny = ["download_catalog_plugin"]

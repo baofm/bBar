@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 2,
+  "id": "test.bbar.ui-probe",
+  "name": "界面测试",
+  "version": "0.1.0",
+  "description": "宿主窗口、输入、分离和后台状态测试页面，不随应用分发。",
+  "author": "bBar tests",
+  "engines": { "bbar": ">=0.1.0-alpha.30, <1.0.0", "api": "2" },
+  "main": "index.html",
+  "icon": "icon.svg",
+  "permissions": ["storage:plugin"],
+  "instance": { "mode": "single" },
+  "features": [{
+    "code": "main",
+    "title": "界面验收",
+    "instructions": [
+      { "id": "open", "label": "界面验收", "trigger": { "type": "command" } },
+      { "id": "text", "label": "结构化文本输入验收", "trigger": { "type": "text", "format": "json", "maxLength": 1048576 } }
+    ]
+  }]
+}

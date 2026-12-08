@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "super-panel",
+  "description": "Trusted contextual popup, with no general management access",
+  "webviews": ["super-panel"],
+  "permissions": [
+    "core:event:allow-listen", "core:event:allow-unlisten",
+    "core:window:allow-start-dragging",
+    "allow-get-window-appearance", "allow-get-super-panel", "allow-super-panel-ready",
+    "allow-super-panel-action", "allow-set-super-panel-pin", "allow-execute-super-panel-item"
+  ]
+}

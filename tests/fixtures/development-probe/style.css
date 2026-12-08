@@ -1,0 +1,5 @@
+:root { color-scheme: dark; font: 14px 'Segoe UI', 'Microsoft YaHei UI', sans-serif; background: #303133; color: #ededf0; }
+body { margin: 24px; }
+h1 { font-size: 22px; }
+pre { white-space: pre-wrap; padding: 16px; border-radius: 8px; background: #28292c; line-height: 1.7; }
+button { margin: 4px; border: 1px solid #60646a; padding: 10px 14px; border-radius: 6px; background: #383a3d; color: inherit; cursor: pointer; }

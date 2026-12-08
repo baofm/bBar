@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cancel-catalog-download"
+description = "Enables the cancel_catalog_download command without any pre-configured scope."
+commands.allow = ["cancel_catalog_download"]
+
+[[permission]]
+identifier = "deny-cancel-catalog-download"
+description = "Denies the cancel_catalog_download command without any pre-configured scope."
+commands.deny = ["cancel_catalog_download"]

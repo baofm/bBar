@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-preview-image-action"
+description = "Enables the preview_image_action command without any pre-configured scope."
+commands.allow = ["preview_image_action"]
+
+[[permission]]
+identifier = "deny-preview-image-action"
+description = "Denies the preview_image_action command without any pre-configured scope."
+commands.deny = ["preview_image_action"]

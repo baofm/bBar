@@ -1,0 +1,363 @@
+import assert from 'node:assert/strict'
+import { mkdir, readFile, writeFile, copyFile } from 'node:fs/promises'
+import { spawn } from 'node:child_process'
+import { join, resolve } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { createHash } from 'node:crypto'
+import { connect, targets, until, pause } from './lib/webview-test.mjs'
+
+const build = JSON.parse(await readFile('debug-review/build.json', 'utf8'))
+assert.match(build.identifier, /^dev\.bbar\.review\d+$/)
+const executableSource = resolve('debug-review/bbar-test.exe')
+assert.equal(createHash('sha256').update(await readFile(executableSource)).digest('hex'), build.sha256)
+const root = resolve(`artifacts/super-panel/run-${Date.now()}`), data = join(root, 'data'), sourceDir = join(root, 'source')
+await mkdir(data, { recursive: true }); await mkdir(sourceDir)
+await writeFile('artifacts/super-panel/latest-run.txt', root)
+const report = { build, mode: process.argv.includes('--layout-only') ? 'layout' : 'full', checks: [], startedAt: new Date().toISOString() }, connections = [], children = []
+let serial = 0, output = '', main, panel, host, receiver
+const check = (name, detail) => { report.checks.push({ name, detail, status: 'passed' }); console.log(`PASS ${name}`) }
+const child = (file, args, options = {}) => {
+  const value = spawn(file, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], ...options })
+  children.push(value); value.stdout.on('data', chunk => output += chunk); value.stderr.on('data', chunk => output += chunk)
+  return value
+}
+async function source(op, args = {}) {
+  if (op === 'source') { await source('focus'); await pause(180) }
+  const id = String(++serial)
+  await writeFile(join(sourceDir, `command-${id}.json`), JSON.stringify({ id, op, ...args }))
+  const response = await until(async () => { try { return JSON.parse(await readFile(join(sourceDir, `response-${id}.json`), 'utf8')) } catch (e) { if (e.code !== 'ENOENT') throw e; return false } }, `source ${op}`)
+  if (response.error) throw new Error(response.error)
+  return response.value
+}
+const connection = async target => { const value = await connect(target); connections.push(value); return value }
+const discover = () => targets([data, join(process.env.LOCALAPPDATA, build.identifier)])
+const windows = () => source('windows', { process: host.pid })
+const panelWindow = async () => (await windows()).find(window => window.title.includes('bBar') && window.title !== 'bBar')
+async function shown() {
+  if (!panel) panel = await connection(await until(async () => (await discover()).find(t => t.url.includes('window=super-panel')), '面板 WebView'))
+  await until(async () => (await panelWindow())?.visible, '面板显示')
+  return panel.invoke('get_super_panel')
+}
+async function closed() { await until(async () => !(await panelWindow())?.visible, '面板关闭') }
+async function configure(change) {
+  const snapshot = await main.invoke('get_snapshot')
+  return main.invoke('save_settings', { settings: snapshot.settings, panelChanges: change })
+}
+async function trigger(mode = 'text', text = '{"bBar":true,"count":2}', button = 'middle', duration = 30, extra = {}) {
+  await source('source', { mode, text, file: join(root, 'selected.json') })
+  await source('clipboard', { text: 'clipboard-before-panel' })
+  await source('trigger', { button, duration, ...extra })
+  return shown()
+}
+async function screenshot(name) {
+  const info = await panelWindow()
+  const process = child('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', resolve('scripts/window-input-native.ps1'), '-ProcessId', String(host.pid), '-WindowHandle', String(info.handle), '-Action', 'screenshot', '-OutputPath', join(root, name)])
+  assert.equal(await new Promise(resolve => process.on('exit', resolve)), 0)
+}
+try {
+  const uiRoot = resolve('tests/fixtures/ui-probe'), manifest = JSON.parse(await readFile(join(uiRoot, 'bbar.json'), 'utf8'))
+  const probeRoot = join(root, 'probe'); await mkdir(probeRoot)
+  const probe = { schemaVersion: 2, id: 'test.panel.probe', name: '面板输入验收', version: '1.0.0', engines: { bbar: '>=0.1.0-alpha.30, <1.0.0', api: '2' }, main: 'index.html', permissions: ['files:binary'], features: [{ code: 'input', title: '面板输入验收', instructions: [
+    { id: 'open', label: '打开面板测试', trigger: { type: 'command' } },
+    { id: 'text', label: '文本匹配测试', trigger: { type: 'text' } },
+    { id: 'files', label: '文件匹配测试', trigger: { type: 'files', extensions: [] } },
+    { id: 'image', label: '图片匹配测试', trigger: { type: 'image' } },
+    { id: 'window', label: '来源窗口匹配测试', trigger: { type: 'window', apps: ['powershell.exe'], classes: [] } },
+  ] }] }
+  probe.features[0].instructions.push({ id: 'alias', label: 'fjyi', trigger: { type: 'text' } })
+  await writeFile(join(probeRoot, 'bbar.json'), JSON.stringify(probe))
+  await writeFile(join(probeRoot, 'index.html'), '<!doctype html><html><body><h1>Panel input probe</h1><script src="app.js"></script></body></html>')
+  await writeFile(join(probeRoot, 'app.js'), 'window.entered=[];bbar.onEnter(event=>{window.entered.push(event);document.body.dataset.type=event.type})')
+  await writeFile(join(root, 'selected.json'), '{"file":true}')
+  const uiOpen = `plugin:${manifest.id}:main:open`, uiText = `plugin:${manifest.id}:main:text`
+  const db = new DatabaseSync(join(data, 'bbar.db'))
+  db.exec("CREATE TABLE plugins(id TEXT PRIMARY KEY,manifest TEXT NOT NULL,root TEXT NOT NULL,enabled INTEGER NOT NULL,source_type TEXT NOT NULL);CREATE TABLE settings(id INTEGER PRIMARY KEY,value TEXT NOT NULL);CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL);INSERT INTO metadata VALUES('bundled-seeded','1');CREATE TABLE instruction_preferences(plugin_id TEXT NOT NULL,command_id TEXT NOT NULL,enabled INTEGER NOT NULL,aliases TEXT NOT NULL,routing TEXT NOT NULL,PRIMARY KEY(plugin_id,command_id));CREATE TABLE pins(id TEXT PRIMARY KEY,position INTEGER NOT NULL);")
+  for (const [entry, directory] of [[manifest, uiRoot], [probe, probeRoot]]) db.prepare('INSERT INTO plugins VALUES(?,?,?,?,?)').run(entry.id, JSON.stringify(entry), directory, 1, 'directory')
+  db.prepare('INSERT INTO instruction_preferences VALUES(?,?,?,?,?)').run(manifest.id, uiOpen, 1, '[]', JSON.stringify({ enabled: true, aliases: [], panel: true, order: 0, inputMode: 'clipboard' }))
+  db.prepare('INSERT INTO pins VALUES(?,0)').run('builtin:settings')
+  db.prepare('INSERT INTO settings VALUES(1,?)').run(JSON.stringify({ theme: 'dark', shortcut: 'Ctrl+Alt+Shift+F11', launchAtLogin: false, hideOnBlur: false, superPanel: { masterEnabled: true, enabled: true, shortcut: 'Ctrl+Alt+Shift+F10' } }))
+  db.close()
+  const executable = join(root, 'bbar-test.exe'); await copyFile(executableSource, executable)
+  host = child(executable, [], { env: { ...process.env, BBAR_DATA_DIR: data, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=0' } })
+  main = await connection(await until(async () => (await discover()).find(t => t.type === 'page' && !t.url.includes('bbar-plugin') && !t.url.includes('window=')), '隔离主窗'))
+  await until(() => main.evaluate('!!document.querySelector(".brand-button") && !document.querySelector(".boot-state")'), '主界面就绪')
+  assert.equal(await main.invoke('get_super_panel_error'), null)
+  const initial = await main.invoke('get_snapshot'); assert.deepEqual(initial.settings.superPanel.pins, [uiOpen]); assert.deepEqual(initial.pinnedIds, ['builtin:settings'])
+  assert.equal(initial.settings.superPanel.masterEnabled, true)
+  check('旧面板固定迁移，与搜索固定分离')
+  receiver = child('powershell.exe', ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', resolve('scripts/super-panel-test-source.ps1'), '-Directory', sourceDir])
+  await until(async () => { try { return JSON.parse(await readFile(join(sourceDir, 'ready.json'), 'utf8')) } catch (error) { if (error.code !== 'ENOENT') throw error; return false } }, '原窗口接收器')
+  await source('cursor', { x: 400, y: 180 })
+  await main.invoke('show_super_panel')
+  let current = await shown(); assert.equal(current.context.kind, 'none'); assert.deepEqual(current.pinned.map(c => c.id), [uiOpen])
+  assert.deepEqual(current.windowMatches, []); assert.equal(current.window, null)
+  assert.equal(await panel.evaluate('!!document.querySelector(".panel-window-toggle")'), false)
+  const firstBounds = (await panelWindow()).bounds
+  assert.equal(await panel.evaluate('window.innerWidth'), 256)
+  assert.equal(await panel.evaluate('window.innerHeight'), 256)
+  assert.equal((await panel.invoke('get_window_appearance')).material, 'acrylic')
+  await screenshot('bbar-fixed.png')
+  await panel.invoke('super_panel_action', { action: 'close' }); await closed()
+  await main.invoke('show_super_panel'); current = await shown(); assert.equal(current.context.kind, 'none')
+  check('独立亚克力窄窗、相同高度二次唤起', firstBounds)
+  const dragStart = (await panelWindow()).bounds
+  await source('pointer', { handle: (await panelWindow()).handle, process: host.pid, x: 110, y: 22, dx: 160, dy: 90 })
+  const dragged = (await panelWindow()).bounds
+  assert.ok(dragged.x > dragStart.x + 70 && dragged.y > dragStart.y + 35, JSON.stringify({ dragStart, dragged }))
+  assert.equal((await panelWindow()).visible, true)
+  const layoutPins = ['builtin:settings', 'builtin:plugins', 'builtin:functions', 'builtin:apps', 'builtin:shortcuts']
+  for (const id of layoutPins) await panel.invoke('set_super_panel_pin', { id, pinned: true })
+  await until(async () => (await panelWindow()).bounds.height > dragged.height + 20, '固定项增加后调整高度')
+  const resized = (await panelWindow()).bounds
+  assert.equal(resized.x, dragged.x); assert.equal(resized.y, dragged.y)
+  for (const id of layoutPins) await panel.invoke('set_super_panel_pin', { id, pinned: false })
+  check('原生左键拖动标题，内容高度变化后保持拖动位置', { dragStart, dragged, resized })
+  await source('pointer', { handle: (await panelWindow()).handle, process: host.pid, x: 232, y: 22 })
+  await closed()
+  assert.equal((await windows()).find(window => window.title === 'bBar').visible, true)
+  check('标题右侧按钮正常点击，不触发拖动')
+  await main.invoke('show_super_panel'); await shown()
+  await panel.invoke('set_super_panel_pin', { id: 'builtin:plugins', pinned: true })
+  await panel.invoke('set_super_panel_pin', { id: 'builtin:plugins', pinned: true, move: 'up' })
+  assert.deepEqual((await main.invoke('get_snapshot')).settings.superPanel.pins, ['builtin:plugins', uiOpen])
+  await panel.invoke('set_super_panel_pin', { id: 'builtin:plugins', pinned: false })
+  await source('focus'); await closed()
+  check('固定增删排序持久化与失焦关闭')
+  await assert.rejects(configure({ holdDelayMs: 199 }), /长按时间/)
+  assert.equal((await main.invoke('get_snapshot')).settings.superPanel.holdDelayMs, 450)
+  current = await trigger('text', '1700000000')
+  const expectedDate = new Date(1700000000000)
+  const pad = number => String(number).padStart(2, '0')
+  const expectedPreview = `${expectedDate.getFullYear()}-${pad(expectedDate.getMonth()+1)}-${pad(expectedDate.getDate())} ${pad(expectedDate.getHours())}:${pad(expectedDate.getMinutes())}:${pad(expectedDate.getSeconds())}`
+  assert.equal(current.context.preview, expectedPreview)
+  await until(() => panel.evaluate(`document.body.innerText.includes(${JSON.stringify(expectedPreview)})`), '时间戳日期预览')
+  assert.ok(!current.matches.some(c => c.id.endsWith(':alias')))
+  assert.equal(current.matches.filter(c => c.id.startsWith('plugin:test.panel.probe:input:')).length, 1)
+  await screenshot('bbar-timestamp-aligned.png')
+  await panel.invoke('super_panel_action', { action: 'close' }); await closed()
+  check('时间戳使用本地时间预览、同功能别名合并、长按旧值与边界校验')
+  current = await trigger(); assert.equal(current.context.kind, 'text'); assert.equal(current.context.text, '{"bBar":true,"count":2}'); assert.ok(current.matches.some(c => c.id === uiText))
+  assert.equal(current.matches[0].id, uiText)
+  assert.equal((await source('state', { text: 'clipboard-before-panel' })).textMatches, true)
+  await screenshot('bbar-json-selected.png')
+  await source('clipboard', { text: 'clipboard-changed-after-open' })
+  const result = await panel.invoke('execute_super_panel_item', { revision: current.revision, id: uiText })
+  const uiPage = await connection(await until(async () => (await discover()).find(t => t.url.includes(result.plugin.token.slice(7))), '测试插件'))
+  await until(() => uiPage.evaluate('Array.from(document.querySelectorAll("textarea")).some(input=>input.value.includes("bBar"))'), 'JSON 内容送达')
+  assert.equal((await source('state', { text: 'clipboard-changed-after-open' })).textMatches, true)
+  await main.invoke('session_action', { token: result.plugin.token, action: 'close' })
+  check('真实中键复制选中JSON、自动匹配、恢复剪贴板、使用唤起时的内容执行')
+  current = await trigger('none', ''); assert.equal(current.context.kind, 'none'); assert.ok(current.windowMatches.some(c => c.id.endsWith(':window')))
+  assert.ok(!current.matches.some(c => c.id.endsWith(':window')))
+  await panel.evaluate('document.querySelector(".panel-window-toggle").click()')
+  await until(() => panel.evaluate('!!document.querySelector(".panel-window-sheet")'), '窗口匹配列表展开')
+  assert.ok(await panel.evaluate('window.innerHeight >= 256'))
+  assert.equal(await panel.evaluate('document.activeElement.dataset.panelIndex'), '0')
+  await screenshot('bbar-window-matches.png')
+  await panel.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+  await until(() => panel.evaluate('!document.querySelector(".panel-window-sheet")'), 'Esc 收起窗口列表')
+  assert.equal((await panelWindow()).visible, true)
+  await panel.evaluate('document.querySelector(".panel-window-toggle").click()')
+  await until(() => panel.evaluate('!!document.querySelector(".panel-window-sheet")'), '再次展开窗口列表')
+  await panel.evaluate('document.querySelector(".panel-window-layer").click()')
+  await until(() => panel.evaluate('!document.querySelector(".panel-window-sheet")'), '遮罩收起窗口列表')
+  await panel.invoke('super_panel_action', { action: 'close' }); await closed()
+  check('窗口匹配独立入口、键盘焦点、Esc与遮罩收起，预览无窗口入口')
+  current = await trigger('text', 'selection stays separate')
+  assert.ok(current.matches.some(c => c.id.endsWith(':text')))
+  const windowResult = await panel.invoke('execute_super_panel_item', { revision: current.revision, id: 'plugin:test.panel.probe:input:window' })
+  const windowPage = await connection(await until(async () => (await discover()).find(t => t.url.includes(windowResult.plugin.token.slice(7))), '窗口匹配插件'))
+  const windowEntry = await until(() => windowPage.evaluate('window.entered?.at(-1)'), '窗口 onEnter')
+  assert.equal(windowEntry.type, 'window'); assert.equal(windowEntry.from, 'panel'); assert.equal(windowEntry.payload.app.toLowerCase(), 'powershell.exe')
+  assert.equal(windowEntry.payload.handle, windowEntry.window.handle)
+  await main.invoke('session_action', { token: windowResult.plugin.token, action: 'close' })
+  check('选中内容与窗口匹配并存，窗口指令接收来源窗口而非选中文本')
+  for (const kind of ['files', 'image']) {
+    current = await trigger(kind)
+    assert.equal(current.context.kind, kind, JSON.stringify(current))
+    const id = `plugin:test.panel.probe:input:${kind}`; assert.ok(current.matches.some(c => c.id === id))
+    assert.equal((await source('state', { text: 'clipboard-before-panel' })).textMatches, true)
+    const result = await panel.invoke('execute_super_panel_item', { revision: current.revision, id })
+    const page = await connection(await until(async () => (await discover()).find(t => t.url.includes(result.plugin.token.slice(7))), `${kind} 插件`))
+    const entered = await until(() => page.evaluate('window.entered?.at(-1)'), `${kind} onEnter`)
+    assert.equal(entered.type, kind); assert.equal(entered.from, 'panel')
+    await main.invoke('session_action', { token: result.plugin.token, action: 'close' })
+    check(`选中${kind}匹配、传递及剪贴板恢复`, { type: entered.type, from: entered.from })
+  }
+  for (const [action, expected] of [['copy-path', join(root, 'selected.json')], ['copy-name', 'selected.json']]) {
+    current = await trigger('files')
+    await assert.rejects(panel.invoke('execute_super_panel_item', { revision: current.revision - 1, id: `panel:selection:${action}` }), /变化/)
+    await source('clipboard', { text: 'changed-after-capture' })
+    assert.equal((await panel.invoke('execute_super_panel_item', { revision: current.revision, id: `panel:selection:${action}` })).kind, 'copied')
+    assert.equal((await source('state', { readClipboard: true })).clipboardText, expected)
+    await closed()
+  }
+  for (let index = 0; index < 2; index++) {
+    current = await trigger('files')
+    assert.equal((await panel.invoke('execute_super_panel_item', { revision: current.revision, id: 'panel:selection:add' })).kind, 'updated')
+    await closed()
+  }
+  const launches = (await main.invoke('get_snapshot')).settings.customLaunches
+  assert.equal(launches.filter(entry => entry.path.toLowerCase() === join(root, 'selected.json').toLowerCase()).length, 1)
+  check('文件复制路径和名称使用面板快照、拒绝过期执行、本地启动重复添加不重复建项')
+  current = await trigger(); await panel.invoke('super_panel_action', { action: 'search' })
+  await until(() => main.evaluate('document.querySelector(".text-context")?.textContent.includes("bBar")'), '选中文本转主搜索')
+  check('面板将同一份选中内容转入主搜索')
+  if (!process.argv.includes('--layout-only')) {
+  await configure({ trigger: 'right-hold' })
+  await source('source', { mode: 'none', text: '' }); const before = await source('state')
+  await source('trigger', { button: 'right', duration: 30 }); await pause(100)
+  const after = await source('state'); assert.equal(after.downs - before.downs, 1); assert.equal(after.ups - before.ups, 1); await closed()
+  current = await trigger('text', '{"held":true}', 'right', 550); assert.equal(current.context.text, '{"held":true}')
+  await panel.invoke('super_panel_action', { action: 'close' }); await closed()
+  await source('source', { mode: 'none', text: '' }); const dragBefore = await source('state')
+  await source('trigger', { button: 'right', duration: 550, move: true }); await closed()
+  const dragAfter = await until(async () => {
+    const state = await source('state')
+    return state.downs > dragBefore.downs && state.ups > dragBefore.ups ? state : false
+  }, '移动取消后的鼠标事件送达')
+  assert.equal(dragAfter.downs - dragBefore.downs, 1); assert.equal(dragAfter.ups - dragBefore.ups, 1)
+  check('短右键完整传递、长按唤起、移动取消且释放配对')
+  await configure({ holdDelayMs: 800 })
+  await source('source', { mode: 'none', text: '' })
+  const delayedBefore = await source('state')
+  await source('trigger', { button: 'right', duration: 350 }); await pause(120); await closed()
+  const delayedAfter = await source('state')
+  assert.equal(delayedAfter.downs - delayedBefore.downs, 1)
+  assert.equal(delayedAfter.ups - delayedBefore.ups, 1)
+  await configure({ holdDelayMs: 250 })
+  current = await trigger('text', 'shorter-hold', 'right', 350)
+  assert.equal(current.context.text, 'shorter-hold')
+  await panel.invoke('super_panel_action', { action: 'close' }); await closed()
+  await configure({ holdDelayMs: 450 })
+  check('同样按住350毫秒：800毫秒阈值透传，250毫秒阈值唤起')
+  for (const [triggerType, button, duration] of [['middle-hold', 'middle', 550], ['back-click', 'back', 30], ['back-hold', 'back', 550], ['forward-click', 'forward', 30], ['forward-hold', 'forward', 550]]) {
+    await configure({ trigger: triggerType }); await trigger('text', '{"mouse":true}', button, duration); await panel.invoke('super_panel_action', { action: 'close' }); await closed()
+  }
+  check('7种鼠标触发方式')
+  await configure({ trigger: 'middle-click', blockedApps: ['powershell.exe'] })
+  await source('source', { mode: 'none', text: '' }); await source('trigger', { button: 'middle' }); await pause(500); await closed()
+  current = await trigger('text', '{"shortcut":true}', 'shortcut'); assert.equal(current.context.text, '{"shortcut":true}')
+  await panel.invoke('super_panel_action', { action: 'close' })
+  await configure({ enabled: false, blockedApps: [] })
+  current = await trigger('text', '{"disabledMouse":true}', 'shortcut'); assert.equal(current.context.kind, 'text')
+  await panel.invoke('super_panel_action', { action: 'close' })
+  check('屏蔽应用、关闭鼠标后仍可使用快捷键')
+  await main.send('Page.reload')
+  await until(() => main.evaluate('!!document.querySelector(".brand-button")&&!document.querySelector(".brand-button").disabled'), '刷新测试配置')
+  await main.evaluate('document.querySelector(".brand-button").click()')
+  await until(() => main.evaluate('!!document.querySelector(".sidebar")'), '设置侧栏')
+  await main.evaluate('Array.from(document.querySelectorAll(".sidebar button")).find(b=>b.textContent.includes("超级面板")).click()')
+  await until(() => main.evaluate('!!document.querySelector("#panel-trigger")'), '面板设置页')
+  assert.equal(await main.evaluate('document.querySelectorAll("#panel-trigger option").length'), 7)
+  await main.evaluate(`const trigger=document.querySelector('#panel-trigger');trigger.value='right-hold';trigger.dispatchEvent(new Event('change',{bubbles:true}))`)
+  await until(() => main.evaluate('!!document.querySelector("#panel-hold-delay") && !document.querySelector("#panel-hold-delay").disabled'), '长按时间滑块')
+  await main.evaluate(`const slider=document.querySelector('#panel-hold-delay');slider.value='300';slider.dispatchEvent(new Event('change',{bubbles:true}))`)
+  await until(async () => (await main.invoke('get_snapshot')).settings.superPanel.holdDelayMs === 300, '长按时间保存')
+  check('设置页长按滑块持久化')
+  await main.evaluate(`document.querySelector('[aria-label="启用鼠标唤起"]').click(); const input=document.querySelector('#panel-trigger');input.value='back-click';input.dispatchEvent(new Event('change',{bubbles:true}))`)
+  await until(async () => { const s = (await main.invoke('get_snapshot')).settings.superPanel; return s.enabled && s.trigger === 'back-click' }, '连续更改自动保存')
+  check('设置页入口、连续修改即时保存')
+  const beforeDisable = (await main.invoke('get_snapshot')).settings.superPanel
+  await main.invoke('show_super_panel'); await shown()
+  await main.evaluate(`document.querySelector('[aria-label="启用超级面板"]').click()`)
+  await until(async () => !(await main.invoke('get_snapshot')).settings.superPanel.masterEnabled, '总开关即时保存')
+  await closed()
+  assert.equal(await main.evaluate('document.querySelector(".panel-settings .page-heading button").disabled'), true)
+  await assert.rejects(main.invoke('show_super_panel'), /总开关/)
+  const persisted = new DatabaseSync(join(data, 'bbar.db'))
+  assert.equal(JSON.parse(persisted.prepare('SELECT value FROM settings WHERE id=1').get().value).superPanel.masterEnabled, false)
+  persisted.close()
+  check('总开关关闭立即收起，保存状态并禁用预览入口')
+  await source('source', { mode: 'text', text: '{"disabled":true}' })
+  await source('clipboard', { text: 'disabled-clipboard' })
+  const disabledBefore = await source('state')
+  await source('trigger', { button: 'back' }); await source('trigger', { button: 'shortcut' }); await pause(550)
+  await closed()
+  const disabledAfter = await source('state', { text: 'disabled-clipboard' })
+  assert.equal(disabledAfter.copies, disabledBefore.copies)
+  assert.equal(disabledAfter.downs - disabledBefore.downs, 1); assert.equal(disabledAfter.ups - disabledBefore.ups, 1)
+  assert.equal(disabledAfter.textMatches, true)
+  check('关闭后鼠标与快捷键均不唤起、不采集，原鼠标事件正常传递')
+  const disabledSettings = (await main.invoke('get_snapshot')).settings
+  await main.invoke('save_settings', { settings: { ...disabledSettings, shortcut: beforeDisable.shortcut }, panelChanges: {} })
+  await assert.rejects(configure({ masterEnabled: true }), /不能与主搜索快捷键相同/)
+  assert.equal((await main.invoke('get_snapshot')).settings.superPanel.masterEnabled, false)
+  await main.invoke('save_settings', { settings: disabledSettings, panelChanges: {} })
+  check('关闭后释放组合键，重新启用时检查快捷键冲突')
+  await main.evaluate(`document.querySelector('[aria-label="启用超级面板"]').click()`)
+  await until(async () => (await main.invoke('get_snapshot')).settings.superPanel.masterEnabled, '重新开启总开关')
+  assert.deepEqual((await main.invoke('get_snapshot')).settings.superPanel, beforeDisable)
+  for (const button of ['back', 'shortcut']) {
+    current = await trigger('text', '{"reenabled":true}', button)
+    assert.equal(current.context.text, '{"reenabled":true}')
+    await panel.invoke('super_panel_action', { action: 'close' }); await closed()
+  }
+  check('重新开启后保留原配置与固定项，鼠标和快捷键恢复')
+  await source('source', { mode: 'text', text: '{"interruptedClick":true}' })
+  const interruptedBefore = await source('state')
+  await source('button', { button: 'back', down: true })
+  try { await configure({ masterEnabled: false }) }
+  finally { await source('button', { button: 'back', down: false }) }
+  await pause(150); await closed()
+  const interruptedAfter = await source('state')
+  assert.equal(interruptedAfter.downs - interruptedBefore.downs, 1)
+  assert.equal(interruptedAfter.ups - interruptedBefore.ups, 1)
+  assert.equal(interruptedAfter.copies, interruptedBefore.copies)
+  await configure({ masterEnabled: true })
+  check('鼠标按下后关闭总开关，释放时完整回放原点击且不唤起')
+  await source('source', { mode: 'none', text: '' })
+  const pendingBefore = await source('state')
+  await source('trigger', { button: 'shortcut' })
+  await until(async () => (await source('state')).copies > pendingBefore.copies, '正在读取选中内容')
+  await configure({ masterEnabled: false }); await pause(550); await closed()
+  await assert.rejects(panel.invoke('get_super_panel'), /已关闭/)
+  await configure({ masterEnabled: true })
+  check('采集过程中关闭总开关，不会迟到弹出面板')
+  await configure({ captureSelection: false })
+  await source('source', { mode: 'none', text: '' }); await source('clipboard', { text: 'clipboard-mode' }); await source('trigger', { button: 'shortcut' })
+  assert.equal((await shown()).context.text, 'clipboard-mode')
+  await panel.invoke('super_panel_action', { action: 'close' })
+  check('关闭主动采集时使用已复制内容')
+  await main.invoke('execute_command_menu', { id: 'builtin:settings', source: 'other', action: 'panel-pin' })
+  const menu = await main.invoke('get_command_menu', { id: 'builtin:settings', source: 'other' })
+  assert.ok(menu.some(item => item.action === 'panel-unpin')); assert.ok(menu.some(item => item.action === 'unpin'))
+  await main.invoke('execute_command_menu', { id: 'builtin:settings', source: 'other', action: 'panel-unpin' })
+  assert.deepEqual((await main.invoke('get_snapshot')).pinnedIds, ['builtin:settings'])
+  check('主搜索右键固定到超级面板，两类固定相互独立')
+  }
+  await main.invoke('show_super_panel'); current = await shown()
+  await assert.rejects(panel.invoke('execute_super_panel_item', { revision: current.revision - 1, id: uiOpen }), /变化/)
+  await assert.rejects(panel.invoke('get_snapshot'), /allowed|denied|宿主/i)
+  await panel.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+  await closed()
+  check('过期内容拒绝执行、面板权限隔离、Esc关闭')
+  const settings = (await main.invoke('get_snapshot')).settings
+  await main.invoke('save_settings', { settings: { ...settings, theme: 'light' }, panelChanges: {} })
+  await main.invoke('show_super_panel'); await shown()
+  assert.equal(await panel.evaluate('document.documentElement.dataset.theme'), 'light')
+  await screenshot('bbar-light.png')
+  await panel.invoke('super_panel_action', { action: 'close' })
+  check('面板跟随浅色主题')
+  const area = await source('edge'); await main.invoke('show_super_panel'); await shown()
+  const bounds = (await panelWindow()).bounds
+  assert.ok(bounds.x >= area.x && bounds.y >= area.y && bounds.x + bounds.width <= area.right + 1 && bounds.y + bounds.height <= area.bottom + 1, JSON.stringify({bounds,area}))
+  await panel.invoke('super_panel_action', { action: 'close' })
+  check('屏幕边缘窗口保持在工作区内', { bounds, area })
+  await configure({ captureSelection: true })
+  await source('state'); report.finishedAt = new Date().toISOString(); report.status = 'passed'
+} catch (error) {
+  report.status = 'failed'; report.error = error.stack; console.error(error); process.exitCode = 1
+  report.windows = host && receiver ? await windows().catch(() => null) : null
+  report.pages = await discover()
+  report.main = await main?.evaluate('document.body.innerText').catch(() => null)
+  report.panel = await panel?.evaluate('({text:document.body.innerText,html:document.querySelector("#app").innerHTML,appearance:document.documentElement.dataset})').catch(() => null)
+  report.session = await panel?.invoke('get_super_panel').catch(error => String(error))
+} finally {
+  if (receiver && receiver.exitCode === null) { try { await source('state'); await source('close') } catch (error) { report.cleanupError = error.message } }
+  for (const connection of connections) connection.socket.close()
+  for (const process of children) if (process.exitCode === null) process.kill()
+  await writeFile(join(root, 'host.log'), output)
+  await writeFile(join(root, 'report.json'), JSON.stringify(report, null, 2))
+  console.log(`结果：${join(root, 'report.json')}`)
+}

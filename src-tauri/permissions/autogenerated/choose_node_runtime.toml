@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-choose-node-runtime"
+description = "Enables the choose_node_runtime command without any pre-configured scope."
+commands.allow = ["choose_node_runtime"]
+
+[[permission]]
+identifier = "deny-choose-node-runtime"
+description = "Denies the choose_node_runtime command without any pre-configured scope."
+commands.deny = ["choose_node_runtime"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-forward-sub-input-key"
+description = "Enables the forward_sub_input_key command without any pre-configured scope."
+commands.allow = ["forward_sub_input_key"]
+
+[[permission]]
+identifier = "deny-forward-sub-input-key"
+description = "Denies the forward_sub_input_key command without any pre-configured scope."
+commands.deny = ["forward_sub_input_key"]

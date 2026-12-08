@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-add-custom-launches"
+description = "Enables the add_custom_launches command without any pre-configured scope."
+commands.allow = ["add_custom_launches"]
+
+[[permission]]
+identifier = "deny-add-custom-launches"
+description = "Denies the add_custom_launches command without any pre-configured scope."
+commands.deny = ["add_custom_launches"]

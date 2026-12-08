@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-stop-media-job"
+description = "Enables the stop_media_job command without any pre-configured scope."
+commands.allow = ["stop_media_job"]
+
+[[permission]]
+identifier = "deny-stop-media-job"
+description = "Denies the stop_media_job command without any pre-configured scope."
+commands.deny = ["stop_media_job"]

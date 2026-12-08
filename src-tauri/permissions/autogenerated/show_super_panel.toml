@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-show-super-panel"
+description = "Enables the show_super_panel command without any pre-configured scope."
+commands.allow = ["show_super_panel"]
+
+[[permission]]
+identifier = "deny-show-super-panel"
+description = "Denies the show_super_panel command without any pre-configured scope."
+commands.deny = ["show_super_panel"]

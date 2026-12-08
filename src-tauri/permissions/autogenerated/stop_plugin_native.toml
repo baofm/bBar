@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-stop-plugin-native"
+description = "Enables the stop_plugin_native command without any pre-configured scope."
+commands.allow = ["stop_plugin_native"]
+
+[[permission]]
+identifier = "deny-stop-plugin-native"
+description = "Denies the stop_plugin_native command without any pre-configured scope."
+commands.deny = ["stop_plugin_native"]

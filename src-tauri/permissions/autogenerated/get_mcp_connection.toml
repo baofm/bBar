@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-mcp-connection"
+description = "Enables the get_mcp_connection command without any pre-configured scope."
+commands.allow = ["get_mcp_connection"]
+
+[[permission]]
+identifier = "deny-get-mcp-connection"
+description = "Denies the get_mcp_connection command without any pre-configured scope."
+commands.deny = ["get_mcp_connection"]

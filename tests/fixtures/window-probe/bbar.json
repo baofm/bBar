@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "test.bbar.window-probe",
+  "name": "窗口会话验收",
+  "version": "1.0.0",
+  "description": "隔离开发环境的页面迁移、输入与共享数据验收。",
+  "engines": { "bbar": ">=0.1.0-alpha.24, <1.0.0", "api": "1" },
+  "main": "index.html",
+  "permissions": ["storage:plugin", "files:binary", "http:http://127.0.0.1:53349"],
+  "features": [{ "code": "edit", "title": "窗口验收编辑器", "commands": ["window-probe"], "matches": [{ "type": "files" }, { "type": "image" }] }]
+}

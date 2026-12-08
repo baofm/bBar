@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-show-image-preview-menu"
+description = "Enables the show_image_preview_menu command without any pre-configured scope."
+commands.allow = ["show_image_preview_menu"]
+
+[[permission]]
+identifier = "deny-show-image-preview-menu"
+description = "Denies the show_image_preview_menu command without any pre-configured scope."
+commands.deny = ["show_image_preview_menu"]

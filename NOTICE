@@ -1,0 +1,51 @@
+bBar
+Copyright 2026 bBar contributors
+
+This product includes software developed by the bBar contributors
+and is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+========================================================================
+Modified Third-Party Components (vendor/)
+========================================================================
+
+This repository vendors and applies targeted patches to the following
+upstream crates from Tauri Programme within The Commons Conservancy.
+Each vendored directory preserves its original MIT / Apache-2.0 license
+files, and local modifications are documented in vendor/README.md and
+each crate's BBAR-*.md patch note:
+
+- tauri 2.12.5 (vendor/tauri/)
+  Licensed under Apache-2.0 OR MIT.
+  Modifications: forward WebviewBuilder::profile_name to runtime attributes
+  (see vendor/tauri/BBAR-PATCH.md).
+
+- tauri-runtime 2.12.2 (vendor/tauri-runtime/)
+  Licensed under Apache-2.0 OR MIT.
+  Modifications: add profile_name field on WebviewAttributes
+  (see vendor/tauri-runtime/BBAR-PATCH.md).
+
+- tauri-runtime-wry 2.12.3 (vendor/tauri-runtime-wry/)
+  Licensed under Apache-2.0 OR MIT.
+  Modifications: profile forwarding, reparent failure recovery and focus
+  ownership, undecorated resizing fixes, and detached window icons.
+
+- wry 0.57.1 (vendor/wry/)
+  Licensed under Apache-2.0 OR MIT.
+  Modifications: WebView2 reparent parent HWND tracking, drag-and-drop
+  target refresh, and explicit profile handling without silent fallback
+  (see vendor/wry/BBAR-PROFILES.md).
+
+========================================================================
+Other Major Third-Party Dependencies
+========================================================================
+
+This project also depends on open-source packages managed via pnpm
+(package.json / pnpm-lock.yaml) and Cargo (src-tauri/Cargo.toml /
+src-tauri/Cargo.lock), including:
+
+- Vue 3 (MIT License)
+- Vite (MIT License)
+- Lucide / @lucide/vue (ISC License)
+- SQLite via rusqlite (Public Domain / MIT License)
+- Tokio, Serde, Reqwest, Rustls, and other Rust crates under their
+  respective permissive open-source licenses.

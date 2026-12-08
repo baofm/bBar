@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-directory-grants"
+description = "Enables the get_directory_grants command without any pre-configured scope."
+commands.allow = ["get_directory_grants"]
+
+[[permission]]
+identifier = "deny-get-directory-grants"
+description = "Denies the get_directory_grants command without any pre-configured scope."
+commands.deny = ["get_directory_grants"]

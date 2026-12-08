@@ -1,0 +1,1 @@
+:root { color-scheme: dark light; font: 14px 'Segoe UI', sans-serif; } body { padding: 24px; margin: 0; } h1 { font-size: 20px; } textarea { box-sizing: border-box; width: 100%; min-height: 220px; padding: 12px; font: 15px monospace; } pre { white-space: pre-wrap; overflow-wrap: anywhere; } p { opacity: .7; }

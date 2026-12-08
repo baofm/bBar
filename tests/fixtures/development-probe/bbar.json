@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "test.development-probe",
+  "name": "插件开发验收",
+  "version": "0.1.0",
+  "description": "用于验证开发重载、日志与数据保留，不随应用分发。",
+  "author": "bBar tests",
+  "engines": { "bbar": ">=0.1.0-alpha.20, <1.0.0", "api": "1" },
+  "main": "index.html",
+  "permissions": ["storage:plugin"],
+  "features": [
+    { "code": "inspect", "title": "开发调试验收", "commands": ["dev-probe"] },
+    { "code": "second", "title": "第二功能验收", "commands": ["dev-probe-second"] }
+  ]
+}

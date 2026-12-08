@@ -1,0 +1,27 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "shell",
+  "description": "Trusted detached plugin window controls; no management privileges",
+  "local": true,
+  "webviews": [
+    "shell-*"
+  ],
+  "permissions": [
+    "allow-get-node-runtime",
+    "allow-configure-node-runtime",
+    "allow-choose-node-runtime",
+    "allow-open-node-download",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-start-dragging",
+    "core:window:allow-is-maximized",
+    "allow-get-session",
+    "allow-plugin-window-ready",
+    "allow-get-window-appearance",
+    "allow-get-session-diagnostics",
+    "allow-session-action",
+    "allow-set-session-input",
+    "allow-forward-sub-input-key",
+    "allow-capture-session-input"
+  ]
+}

@@ -1,0 +1,122 @@
+[
+  {
+    "commandId": "plugin:dev.bbar.file-search:search:open",
+    "featureCode": "search",
+    "featureTitle": "本地搜索",
+    "id": "open",
+    "label": "本地搜索",
+    "trigger": {
+      "type": "command"
+    },
+    "enabled": true,
+    "aliases": [],
+    "shortcut": null,
+    "panel": false,
+    "order": 0,
+    "inputMode": "clipboard",
+    "pinned": false
+  },
+  {
+    "commandId": "plugin:dev.bbar.file-search:search:find",
+    "featureCode": "search",
+    "featureTitle": "本地搜索",
+    "id": "find",
+    "label": "find",
+    "trigger": {
+      "type": "command"
+    },
+    "enabled": true,
+    "aliases": [],
+    "shortcut": null,
+    "panel": false,
+    "order": 0,
+    "inputMode": "clipboard",
+    "pinned": false
+  },
+  {
+    "commandId": "plugin:dev.bbar.file-search:search:search",
+    "featureCode": "search",
+    "featureTitle": "本地搜索",
+    "id": "search",
+    "label": "搜索",
+    "trigger": {
+      "type": "command"
+    },
+    "enabled": true,
+    "aliases": [],
+    "shortcut": null,
+    "panel": false,
+    "order": 0,
+    "inputMode": "clipboard",
+    "pinned": false
+  },
+  {
+    "commandId": "plugin:dev.bbar.file-search:search:text",
+    "featureCode": "search",
+    "featureTitle": "本地搜索",
+    "id": "text",
+    "label": "文件搜索",
+    "trigger": {
+      "type": "text",
+      "format": null,
+      "minLength": null,
+      "maxLength": 40,
+      "exclude": "[\\\\/\\t\\r\\n]"
+    },
+    "enabled": true,
+    "aliases": [],
+    "shortcut": null,
+    "panel": false,
+    "order": 0,
+    "inputMode": "clipboard",
+    "pinned": false
+  },
+  {
+    "commandId": "plugin:dev.bbar.file-search:search:window-directory",
+    "featureCode": "search",
+    "featureTitle": "本地搜索",
+    "id": "window-directory",
+    "label": "窗口目录内搜索",
+    "trigger": {
+      "type": "window",
+      "apps": [
+        "explorer.exe",
+        "SearchApp.exe",
+        "SearchHost.exe",
+        "FESearchHost.exe",
+        "prevhost.exe"
+      ],
+      "classes": [],
+      "titlePattern": null
+    },
+    "enabled": true,
+    "aliases": [],
+    "shortcut": null,
+    "panel": false,
+    "order": 0,
+    "inputMode": "clipboard",
+    "pinned": false
+  },
+  {
+    "commandId": "plugin:dev.bbar.file-search:search:folder-directory",
+    "featureCode": "search",
+    "featureTitle": "本地搜索",
+    "id": "folder-directory",
+    "label": "文件夹内搜索",
+    "trigger": {
+      "type": "files",
+      "fileType": "directory",
+      "extensions": [],
+      "pattern": null,
+      "minLength": null,
+      "maxLength": 1
+    },
+    "enabled": true,
+    "aliases": [],
+    "shortcut": null,
+    "panel": false,
+    "order": 0,
+    "inputMode": "clipboard",
+    "pinned": false
+  }
+]

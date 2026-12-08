@@ -1,0 +1,196 @@
+import assert from 'node:assert/strict'
+import { spawn, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { DatabaseSync } from 'node:sqlite'
+import { resolve, join } from 'node:path'
+import { connect, targets, until, pause } from './lib/webview-test.mjs'
+
+const buildDir = resolve(process.env.BBAR_TEST_BUILD_DIR || 'debug-review')
+const build = JSON.parse(await readFile(join(buildDir, 'build.json'), 'utf8'))
+assert.match(build.identifier, /^dev\.bbar\.review\d+$/)
+const executable = join(buildDir, 'bbar-test.exe')
+assert.equal(createHash('sha256').update(await readFile(executable)).digest('hex'), build.sha256)
+const root = resolve(`artifacts/plugin-loading/run-${Date.now()}`)
+const data = join(root, 'data'), fixture = join(root, 'plugin')
+await mkdir(data, { recursive: true }); await mkdir(fixture)
+const manifest = {
+  schemaVersion: 2, id: 'test.plugin-loading', name: '插件加载验收', version: '1.0.0',
+  engines: { bbar: '>=0.1.0-alpha.49, <1.0.0', api: '2' }, main: 'index.html', icon: 'icon.svg',
+  features: [{ code: 'open', title: '插件加载验收', instructions: [
+    { id: 'open', label: '加载演示', trigger: { type: 'command' } },
+    { id: 'alternate', label: '备用入口', trigger: { type: 'command' } },
+  ] }],
+}
+const gatedScript = `
+window.opening = { initialHeight: innerHeight };
+bbar.onReady(async () => {
+  await bbar.setHeight(480);
+  opening.preparedHeight = innerHeight;
+  await new Promise(resolve => { window.finishOpening = resolve });
+  document.querySelector('h1').textContent = '插件内容已就绪';
+});
+bbar.onEnter(() => { opening.enteredHeight = innerHeight });
+`
+await writeFile(join(fixture, 'bbar.json'), JSON.stringify(manifest))
+await writeFile(join(fixture, 'icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#398cd6"/><path d="M16 18h32v8H28v8h16v8H28v10H16z" fill="white"/></svg>')
+await writeFile(join(fixture, 'index.html'), '<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;padding:28px;background:#262626;color:#eee;font:16px sans-serif}</style></head><body><h1>正在初始化测试内容</h1><script src="app.js"></script></body></html>')
+await writeFile(join(fixture, 'app.js'), gatedScript)
+const legacyFixture = join(root, 'legacy-plugin')
+await mkdir(legacyFixture)
+const legacyManifest = {
+  schemaVersion: 1, id: 'test.legacy-plugin-title', name: '旧版插件', version: '1.0.0',
+  engines: { bbar: '>=0.1.0-alpha.24, <1.0.0', api: '1' }, main: 'index.html',
+  features: [
+    { code: 'edit', title: '旧版功能标题', commands: ['legacy-title'], matches: [] },
+    { code: 'same', title: '旧版插件', commands: ['legacy-same-title'], matches: [] },
+  ],
+}
+await writeFile(join(legacyFixture, 'bbar.json'), JSON.stringify(legacyManifest))
+await writeFile(join(legacyFixture, 'index.html'), '<!doctype html><meta charset="utf-8"><h1>旧协议插件</h1><script>bbar.onReady(()=>bbar.setHeight(480))</script>')
+const db = new DatabaseSync(join(data, 'bbar.db'))
+db.exec("CREATE TABLE plugins(id TEXT PRIMARY KEY,manifest TEXT NOT NULL,root TEXT NOT NULL,enabled INTEGER NOT NULL,source_type TEXT NOT NULL);CREATE TABLE settings(id INTEGER PRIMARY KEY,value TEXT NOT NULL);CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL);INSERT INTO metadata VALUES('bundled-seeded','1')")
+db.prepare('INSERT INTO plugins VALUES(?,?,?,?,?)').run(manifest.id, JSON.stringify(manifest), fixture, 1, 'package')
+db.prepare('INSERT INTO plugins VALUES(?,?,?,?,?)').run(legacyManifest.id, JSON.stringify(legacyManifest), legacyFixture, 1, 'package')
+db.prepare('INSERT INTO settings VALUES(1,?)').run(JSON.stringify({ theme: 'dark', shortcut: 'Ctrl+Alt+Shift+F10', hideOnBlur: false, launchAtLogin: false, superPanel: { masterEnabled: false } }))
+db.close()
+const host = spawn(executable, [], { windowsHide: true, env: { ...process.env, BBAR_DATA_DIR: data, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=0' }, stdio: ['ignore', 'pipe', 'pipe'] })
+let output = '', main, observer
+host.stdout.on('data', b => output += b); host.stderr.on('data', b => output += b)
+const connections = [], report = { build, startedAt: new Date().toISOString(), checks: [] }
+const discover = () => targets([data, join(process.env.LOCALAPPDATA, build.identifier)])
+const connection = async target => { const c = await connect(target); connections.push(c); return c }
+const session = token => main.invoke('get_session', { token })
+const check = (name, detail) => { report.checks.push({ name, detail }); console.log(`PASS ${name}`) }
+const capture = name => {
+  const result = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', resolve('scripts/observe-plugin-focus.ps1'), '-ProcessId', String(host.pid), '-Action', 'screenshot', '-OutputPath', join(root, name + '.png')], { windowsHide: true, encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr)
+}
+async function open(label = '加载演示', pluginId = manifest.id) {
+  await until(() => main.evaluate('!!document.querySelector(".launcher-body")'), '搜索页')
+  await main.evaluate(`(()=>{const i=document.querySelector('.search-field input');i.value=${JSON.stringify(label)};i.dispatchEvent(new Event('input',{bubbles:true}))})()`)
+  await until(() => main.evaluate(`Array.from(document.querySelectorAll('.command-activate')).some(b=>b.textContent.includes(${JSON.stringify(label)})&&!b.disabled&&b.getAttribute('aria-disabled')!=='true')`), '插件命令')
+  await main.evaluate(`Array.from(document.querySelectorAll('.command-activate')).find(b=>b.textContent.includes(${JSON.stringify(label)})).click()`)
+  const state = await until(async () => (await main.invoke('get_sessions')).find(p => p.session.id === pluginId && p.lifecycle !== 'background'), '插件会话')
+  await until(() => main.evaluate('!!document.querySelector(".plugin-status-icon")'), '插件顶部栏')
+  await until(() => main.evaluate(`document.querySelector('.plugin-capsule-feature')?.textContent === ${JSON.stringify(label)}`), '胶囊显示本次打开的指令或旧版功能标题')
+  return state.session.token
+}
+async function loading(token) {
+  const page = await connection(await until(async () => (await discover()).find(t => t.url.includes(token.slice(7))), '插件页面'))
+  await until(() => page.evaluate('typeof finishOpening === "function"'), '受控初始化')
+  await until(() => main.evaluate('innerHeight === 64 && !!document.querySelector(".plugin-status-icon.is-loading")'), '仅顶部栏加载状态')
+  assert.equal((await session(token)).runtime.state, 'loading')
+  assert.equal(await main.evaluate('!!document.querySelector(".plugin-runtime-panel")'), false)
+  const icon = await main.evaluate(`(()=>{const el=document.querySelector('.plugin-status-icon');const ring=getComputedStyle(el,'::before');return {source:el.querySelector('img')?.src,animation:ring.animationName,borderRadius:getComputedStyle(el).borderRadius,transform:ring.transform}})()`)
+  assert.ok(icon.source.startsWith('data:image/')); assert.equal(icon.borderRadius, '50%'); assert.equal(icon.animation, 'spin')
+  await pause(120)
+  assert.notEqual(await main.evaluate(`getComputedStyle(document.querySelector('.plugin-status-icon'),'::before').transform`), icon.transform)
+  const dimensions = await page.evaluate('opening')
+  assert.ok(dimensions.initialHeight >= 136, '隐藏页面初始化时仍有完整内容高度')
+  assert.equal(dimensions.preparedHeight, 416, 'setHeight 更新隐藏页面但不提前展开宿主')
+  return page
+}
+async function finish(token, page) {
+  await page.evaluate('finishOpening()')
+  await until(async () => (await session(token)).runtime.state === 'ready', '插件就绪')
+  await until(() => main.evaluate('innerHeight === 480 && !!document.querySelector(".plugin-status-icon:not(.is-loading)")'), '展开且移除彩环')
+  await until(() => page.evaluate('opening.enteredHeight === 416'), '插件进入时尺寸正确')
+  await until(() => main.evaluate('!document.querySelector(".brand-button").disabled'), '打开操作完成')
+}
+try {
+  main = await connection(await until(async () => (await discover()).find(t => t.type === 'page' && !t.url.includes('window=') && !t.url.includes('bbar-plugin.')), '主窗口'))
+  await until(() => main.evaluate('!!document.querySelector(".launcher-body")'), '宿主就绪')
+  const shown = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', resolve('scripts/window-test-native.ps1'), '-ProcessId', String(host.pid), '-Action', 'show-main', '-FunctionKey', '10'], { windowsHide: true, encoding: 'utf8' })
+  assert.equal(shown.status, 0, shown.stderr)
+  await main.invoke('set_plugin_runtime_settings', { id: manifest.id, settings: { autoDetach: false, terminateOnExit: false, runAtStartup: false, allowSearchPush: false } })
+  const token = await open(), page = await loading(token)
+  await main.invoke('session_action', { token, action: 'review' })
+  await main.invoke('resize_window', { height: 560 })
+  await until(() => main.evaluate('innerHeight === 560'), '审核期间允许展示完整窗口')
+  await main.invoke('session_action', { token, action: 'resume' })
+  await until(() => main.evaluate('innerHeight === 64'), '结束审核后恢复顶部栏等待')
+  capture('loading-dark')
+  await main.evaluate(`document.documentElement.dataset.theme='light'`)
+  capture('loading-light')
+  await main.evaluate(`document.documentElement.dataset.theme='dark'`)
+  await finish(token, page)
+  capture('ready')
+  check('首次打开仅显示顶部栏和彩环，setHeight 不提前展开，就绪后按最终尺寸显示内容')
+
+  await main.invoke('session_action', { token, action: 'back' })
+  await until(() => main.evaluate('!!document.querySelector(".launcher-body") && innerHeight > 64'), '返回搜索恢复高度')
+  await main.evaluate(`window.loadingTransitions=[];window.loadingObserver=new MutationObserver(()=>{if(document.querySelector('.plugin-status-icon.is-loading'))loadingTransitions.push(Date.now())});loadingObserver.observe(document.body,{subtree:true,attributes:true,childList:true})`)
+  assert.equal(await open('备用入口'), token)
+  assert.equal(await main.evaluate('innerHeight'), 480)
+  assert.deepEqual(await main.evaluate('loadingObserver.disconnect();loadingTransitions'), [])
+  check('后台驻留页面再次进入时直接显示，复用原会话且更新本次指令名称')
+  await main.invoke('session_action', { token, action: 'close' })
+
+  const backgroundToken = await open(), backgroundPage = await loading(backgroundToken)
+  await main.evaluate(`document.querySelector('[aria-label="返回搜索"]').click()`)
+  await until(() => main.evaluate('!!document.querySelector(".launcher-body") && innerHeight > 64'), '加载期间可返回')
+  const launcherHeight = await main.evaluate('innerHeight')
+  await backgroundPage.evaluate('finishOpening()')
+  await until(async () => (await session(backgroundToken)).runtime.state === 'ready', '后台完成初始化')
+  assert.equal(await main.evaluate('innerHeight'), launcherHeight)
+  assert.equal(await main.evaluate('!!document.querySelector(".launcher-body")'), true)
+  check('加载期间返回搜索后，后台就绪不会展开或覆盖搜索页')
+  await main.invoke('session_action', { token: backgroundToken, action: 'close' })
+
+  await writeFile(join(fixture, 'app.js'), `bbar.onReady(async()=>{await bbar.setHeight(200);throw new Error('loading-test-failure')})`)
+  const failedToken = await open()
+  await until(() => main.evaluate('innerHeight >= 420 && !!document.querySelector(".plugin-runtime-panel") && !document.querySelector(".plugin-status-icon.is-loading")'), '失败时展开故障页')
+  assert.equal((await session(failedToken)).runtime.state, 'failed')
+  capture('failed')
+  await writeFile(join(fixture, 'app.js'), gatedScript)
+  await main.evaluate(`document.querySelector('.plugin-runtime-actions .primary').click()`)
+  const replacement = await until(async () => (await main.invoke('get_sessions')).find(p => p.session.id === manifest.id && p.session.token !== failedToken), '重新加载新会话')
+  const replacementPage = await loading(replacement.session.token)
+  await finish(replacement.session.token, replacementPage)
+  check('初始化失败展开可操作故障页，重新加载后恢复顶部栏等待并成功进入')
+  await main.invoke('session_action', { token: replacement.session.token, action: 'close' })
+
+  await main.invoke('set_plugin_runtime_settings', { id: legacyManifest.id, settings: { autoDetach: false, terminateOnExit: false, runAtStartup: false, allowSearchPush: false } })
+  for (const feature of legacyManifest.features) {
+    const legacyToken = await open(feature.title, legacyManifest.id)
+    await until(async () => (await session(legacyToken)).runtime.state === 'ready', '旧协议插件就绪')
+    await until(() => main.evaluate('!document.querySelector(".brand-button").disabled'), '旧协议打开操作完成')
+    assert.equal((await session(legacyToken)).instructionLabel, feature.title)
+    capture(feature.code === 'same' ? 'legacy-same-title' : 'legacy-title')
+    await main.invoke('session_action', { token: legacyToken, action: 'close' })
+  }
+  check('旧协议插件无需新增字段即可显示功能标题，与插件同名时也显示')
+
+  await main.invoke('set_plugin_runtime_settings', { id: manifest.id, settings: { autoDetach: true, terminateOnExit: false, runAtStartup: false, allowSearchPush: false } })
+  const observerReady = join(root, 'observer.ready'), observerStop = join(root, 'observer.stop'), observerLog = join(root, 'detached-windows.json')
+  observer = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', resolve('scripts/observe-plugin-opening.ps1'), '-ProcessId', String(host.pid), '-ReadyPath', observerReady, '-StopPath', observerStop, '-OutputPath', observerLog], { windowsHide: true, stdio: 'ignore' })
+  await until(async () => { try { return await readFile(observerReady, 'utf8') } catch (e) { if (e.code !== 'ENOENT') throw e } }, '窗口观察器')
+  const detached = await main.invoke('execute_command', { id: `plugin:${manifest.id}:open:open`, query: '' })
+  const detachedToken = detached.plugin.token
+  const detachedPage = await connection(await until(async () => (await discover()).find(t => t.url.includes(detachedToken.slice(7))), '自动分离页面'))
+  await until(() => detachedPage.evaluate('typeof finishOpening === "function"'), '独立页初始化等待')
+  assert.equal((await session(detachedToken)).visible, false)
+  await detachedPage.evaluate('finishOpening()')
+  await until(async () => { const state = await session(detachedToken); return state.visible && state.runtime.state === 'ready' }, '独立窗口首次呈现')
+  await pause(60)
+  await writeFile(observerStop, '')
+  await until(() => observer.exitCode !== null, '窗口观察结束')
+  assert.equal(observer.exitCode, 0)
+  const frames = JSON.parse((await readFile(observerLog, 'utf8')).replace(/^\uFEFF/, ''))
+  const visibleHeights = frames.flatMap(f => f.Windows.filter(w => w.Title.includes(' · ') && w.Visible).map(w => w.Height))
+  assert.ok(visibleHeights.length)
+  assert.deepEqual([...new Set(visibleHeights)], [480])
+  check('自动分离仍等待就绪后首次显示，原生窗口首次可见即为插件指定高度', { visibleHeights })
+  report.status = 'passed'
+} catch (error) {
+  report.status = 'failed'; report.error = error.stack; console.error(error); process.exitCode = 1
+  if (main) try { report.ui = await main.evaluate('document.body.innerText'); capture('failure') } catch (e) { report.captureError = e.message }
+} finally {
+  connections.forEach(c => c.socket.close())
+  for (const child of [host, observer]) if (child?.exitCode === null) spawnSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
+  report.finishedAt = new Date().toISOString()
+  await writeFile(join(root, 'report.json'), JSON.stringify(report, null, 2))
+  await writeFile(join(root, 'host.log'), output)
+  console.log(`报告：${join(root, 'report.json')}`)
+}

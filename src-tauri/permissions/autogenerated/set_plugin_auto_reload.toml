@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-plugin-auto-reload"
+description = "Enables the set_plugin_auto_reload command without any pre-configured scope."
+commands.allow = ["set_plugin_auto_reload"]
+
+[[permission]]
+identifier = "deny-set-plugin-auto-reload"
+description = "Denies the set_plugin_auto_reload command without any pre-configured scope."
+commands.deny = ["set_plugin_auto_reload"]

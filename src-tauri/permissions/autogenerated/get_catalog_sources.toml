@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-catalog-sources"
+description = "Enables the get_catalog_sources command without any pre-configured scope."
+commands.allow = ["get_catalog_sources"]
+
+[[permission]]
+identifier = "deny-get-catalog-sources"
+description = "Denies the get_catalog_sources command without any pre-configured scope."
+commands.deny = ["get_catalog_sources"]

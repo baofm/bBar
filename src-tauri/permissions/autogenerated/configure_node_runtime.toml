@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-configure-node-runtime"
+description = "Enables the configure_node_runtime command without any pre-configured scope."
+commands.allow = ["configure_node_runtime"]
+
+[[permission]]
+identifier = "deny-configure-node-runtime"
+description = "Denies the configure_node_runtime command without any pre-configured scope."
+commands.deny = ["configure_node_runtime"]

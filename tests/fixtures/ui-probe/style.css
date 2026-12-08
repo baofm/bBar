@@ -1,0 +1,9 @@
+:root { color-scheme: dark light; font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 24px; height: 100vh; display: flex; flex-direction: column; gap: 16px; background: #171717; color: #f2f2f2; }
+h1, p { margin: 0; }
+button, textarea { font: inherit; border: 1px solid #8886; border-radius: 8px; padding: 12px; background: #262626; color: inherit; }
+button { align-self: flex-start; cursor: pointer; }
+textarea { width: 100%; flex: 1; min-height: 0; resize: none; }
+:root[data-theme='light'] body { background: #f3f5f9; color: #222b3e; }
+:root[data-theme='light'] button, :root[data-theme='light'] textarea { background: #fff; }

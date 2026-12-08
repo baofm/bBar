@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-execute-panel-command"
+description = "Enables the execute_panel_command command without any pre-configured scope."
+commands.allow = ["execute_panel_command"]
+
+[[permission]]
+identifier = "deny-execute-panel-command"
+description = "Denies the execute_panel_command command without any pre-configured scope."
+commands.deny = ["execute_panel_command"]
