@@ -1381,7 +1381,7 @@ pub async fn forward_sub_input_key(
     app.get_webview(&token)
         .ok_or("插件页面已关闭")?
         .eval(format!(
-            "document.dispatchEvent(new CustomEvent('bbar-sub-input-key',{{detail:{}}}))",
+            "(()=>{{const detail={};document.dispatchEvent(new CustomEvent('bbar-sub-input-key',{{detail}}));document.dispatchEvent(new CustomEvent('btools-sub-input-key',{{detail}}));}})()",
             json!(event)
         ))
         .map_err(|e| e.to_string())

@@ -269,18 +269,22 @@ impl NativeManager {
             .join(&record.manifest.id);
         std::fs::create_dir_all(data_root.join("data"))?;
         std::fs::create_dir_all(data_root.join("cache"))?;
+        let data_dir = process_path(data_root.join("data"));
+        let cache_dir = process_path(data_root.join("cache"));
         command
-            .env("BBAR_PLUGIN_DATA_DIR", process_path(data_root.join("data")))
-            .env(
-                "BBAR_PLUGIN_CACHE_DIR",
-                process_path(data_root.join("cache")),
-            );
+            .env("BBAR_PLUGIN_DATA_DIR", &data_dir)
+            .env("BBAR_PLUGIN_CACHE_DIR", &cache_dir)
+            .env("BTOOLS_PLUGIN_DATA_DIR", &data_dir)
+            .env("BTOOLS_PLUGIN_CACHE_DIR", &cache_dir);
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
             command.creation_flags(0x08000004); // CREATE_NO_WINDOW | CREATE_SUSPENDED
             if let Some(hwnd) = self.parent_hwnd {
-                command.env("BBAR_PARENT_HWND", hwnd.to_string());
+                let hwnd = hwnd.to_string();
+                command
+                    .env("BBAR_PARENT_HWND", &hwnd)
+                    .env("BTOOLS_PARENT_HWND", &hwnd);
             }
         }
         #[cfg(target_os = "macos")]

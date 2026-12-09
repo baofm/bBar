@@ -1062,13 +1062,13 @@ pub(crate) async fn choose_plugin(
         "package" => {
             dialog
                 .set_title("安装 bBar 插件")
-                .add_filter("bBar 插件包", &["bbar", "zip"])
+                .add_filter("bBar 插件包", &["bbar", "btool", "zip"])
                 .pick_file()
                 .await
         }
         "directory" => {
             dialog
-                .set_title("选择包含 bbar.json 的插件目录")
+                .set_title("选择包含 bbar.json 或 btools.json 的插件目录")
                 .pick_folder()
                 .await
         }

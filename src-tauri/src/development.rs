@@ -47,7 +47,8 @@ fn fingerprint(root: &Path) -> Result<[u8; 32]> {
 }
 fn fingerprint_mode(root: &Path, manifest_only: bool) -> Result<[u8; 32]> {
     if manifest_only {
-        return std::fs::read(root.join("bbar.json"))
+        let (path, _) = bbar_plugin_protocol::package::manifest_path(root)?;
+        return std::fs::read(path)
             .map(|bytes| Sha256::digest(&bytes).into())
             .map_err(|e| e.to_string());
     }
@@ -264,9 +265,11 @@ impl DevelopmentWatch {
                             if changes_source(&event, &source.path)
                                 && (!source.manifest_only
                                     || event.paths.iter().any(|path| {
-                                        path.file_name().is_some_and(|name| name == "bbar.json")
-                                            || comparable_path(path)
-                                                == comparable_path(&source.path)
+                                        path.file_name().is_some_and(|name| {
+                                            bbar_plugin_protocol::package::MANIFEST_FILES
+                                                .iter()
+                                                .any(|manifest| name == *manifest)
+                                        }) || comparable_path(path) == comparable_path(&source.path)
                                     }))
                             {
                                 source.changed_at = Some(Instant::now());
