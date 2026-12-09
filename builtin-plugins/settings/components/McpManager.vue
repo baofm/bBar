@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { invoke } from '../../../src/management'
-import { Check, Copy, KeyRound, Plug, RotateCw } from '@lucide/vue'
+import { AlertTriangle, Check, Copy, KeyRound, Plug, Power, RotateCw, Trash2 } from '@lucide/vue'
 import ModalDialog from '../../../src/components/ModalDialog.vue'
 import CommandIcon from '../../../src/components/CommandIcon.vue'
 import type { PluginInfo } from '../../../src/types'
@@ -34,8 +34,10 @@ const groups = computed(() => {
 })
 const enabledTools = computed(() => tools.value.filter(entry => entry.available).length)
 const enabledPlugins = computed(() => groups.value.filter(group => group.entries.some(entry => entry.available)).length)
-const detectedClients = computed(() => connection.value?.clients.filter(client => client.detected) ?? [])
-const undetectedClients = computed(() => connection.value?.clients.filter(client => !client.detected) ?? [])
+const orderedClients = computed(() => {
+  const list = connection.value?.clients ?? []
+  return [...list].sort((a, b) => Number(b.configured) - Number(a.configured) || Number(b.detected) - Number(a.detected))
+})
 const maskedConfiguration = computed(() => {
   if (!connection.value) return ''
   const value: Connection['configuration'] = JSON.parse(JSON.stringify(connection.value.configuration))
@@ -70,7 +72,7 @@ async function connectAgent() {
   await act(async () => { connection.value = await invoke<Connection>('get_mcp_connection'); rotateConfirm.value = false })
 }
 async function copyConfiguration() {
-  await act(async () => { connection.value = await invoke<Connection>('get_mcp_connection'); await navigator.clipboard.writeText(JSON.stringify(connection.value.configuration, null, 2)); notice.value = '已复制含访问密钥的连接配置' })
+  await act(async () => { connection.value = await invoke<Connection>('get_mcp_connection'); await navigator.clipboard.writeText(JSON.stringify(connection.value.configuration, null, 2)); notice.value = status.value?.running ? '已复制含访问密钥的连接配置' : '已复制连接配置；请先开启本地 MCP 服务后再让客户端连接' })
 }
 async function rotate() {
   await act(async () => { await invoke('rotate_mcp_key'); connection.value = await invoke<Connection>('get_mcp_connection'); rotateConfirm.value = false; notice.value = '密钥已更新，旧连接已撤销，请重新配置 AI Agent' })
@@ -79,9 +81,21 @@ async function configureClient(id: string) {
   await act(async () => {
     const result = await invoke<{ name: string; path: string; backup: string | null }>('configure_mcp_client', { client: id })
     connection.value = await invoke<Connection>('get_mcp_connection')
+    const suffix = status.value?.running
+      ? '重启或重连客户端后生效。'
+      : '请先点击上方“立即开启服务”，再重启或重连客户端。'
     notice.value = result.backup
-      ? `已更新 ${result.name} 的 bBar 连接，重启客户端后生效。原配置备份：${result.backup}`
-      : `已为 ${result.name} 创建 bBar 连接配置（${result.path}），重启客户端后生效。`
+      ? `已更新 ${result.name} 的 bBar 连接，${suffix}原配置备份：${result.backup}`
+      : `已为 ${result.name} 创建 bBar 连接配置（${result.path}），${suffix}`
+  })
+}
+async function removeClient(id: string) {
+  await act(async () => {
+    const result = await invoke<{ name: string; path: string; backup: string | null }>('remove_mcp_client', { client: id })
+    connection.value = await invoke<Connection>('get_mcp_connection')
+    notice.value = result.backup
+      ? `已从 ${result.name} 移除 bBar 连接，重启客户端后生效。原配置备份：${result.backup}`
+      : `已从 ${result.name} 移除 bBar 连接，重启客户端后生效。`
   })
 }
 onMounted(async () => { await refresh(); if (!disposed) timer = setInterval(() => { if (!busy.value && !document.hidden) void refresh() }, 3000) })
@@ -95,7 +109,15 @@ onBeforeUnmount(() => { disposed = true; clearInterval(timer); connection.value 
     <p v-if="notice && !connection" class="mcp-notice" role="status"><Check :size="15" />{{ notice }}</p>
     <article class="mcp-card">
       <div class="mcp-heading"><Plug :size="21" /><strong>本地 MCP 服务</strong><button class="button secondary compact" :disabled="busy || !status" @click="connectAgent">连接 AI Agent</button><button class="switch" :class="{ checked: status?.enabled }" role="switch" :aria-checked="status?.enabled || false" aria-label="本地 MCP 服务总开关" :disabled="busy || !status" @click="setServer(!status?.enabled)"><span /></button></div>
-      <p>{{ status?.running ? `运行中 · ${status.url}` : '服务已停止，AI Agent 暂时无法连接。' }}</p>
+      <p v-if="status?.running">运行中 · {{ status.url }}</p>
+      <div v-else-if="status" class="mcp-start-guide" role="status">
+        <AlertTriangle :size="16" class="mcp-guide-icon" />
+        <div class="mcp-guide-body">
+          <strong>本地 MCP 服务尚未开启</strong>
+          <p>请先开启服务（监听 <code>{{ status.url }}</code>），再启动或重连 AI Agent，否则客户端会因无法连接端口而报错。</p>
+        </div>
+        <button class="button primary compact" :disabled="busy" @click="setServer(true)"><Power :size="14" />立即开启服务</button>
+      </div>
       <p v-if="status?.error" class="plugin-inline-error">启动失败：{{ status.error }}。检查端口后可重新开启服务。</p>
       <p v-if="status?.running">{{ status.clients }} 个客户端会话 · {{ status.activeRequests.length }} 个进行中的调用</p>
       <details class="mcp-port"><summary>端口与启动设置</summary><form @submit.prevent="savePort"><label>本机端口<input v-model.number="port" type="number" min="1024" max="65535" required :disabled="busy || status?.running" /></label><button class="button secondary compact" :disabled="busy || status?.running">保存端口</button></form><p>启用状态会保存，下一次启动 bBar 时恢复。只监听 127.0.0.1，连接须携带访问密钥；修改端口前请停止服务。</p></details>
@@ -117,23 +139,32 @@ onBeforeUnmount(() => { disposed = true; clearInterval(timer); connection.value 
   </section>
   <ModalDialog v-if="connection" title="连接 AI Agent" :busy="busy" @close="connection = undefined">
     <div class="mcp-connection">
-      <p v-if="!status?.running" class="modal-note">MCP 服务当前未运行。配置完成后，请打开服务总开关。</p>
-      <p class="modal-description">将下面的连接加入客户端 MCP 配置。界面隐藏密钥，复制时会包含完整内容。</p>
+      <div v-if="!status?.running" class="mcp-start-guide" role="alert">
+        <AlertTriangle :size="16" class="mcp-guide-icon" />
+        <div class="mcp-guide-body">
+          <strong>本地 MCP 服务尚未开启</strong>
+          <p>建议先开启服务再写入配置并重启客户端，否则客户端首次连接会报错（ECONNREFUSED）并可能缓存失败状态。</p>
+        </div>
+        <button class="button primary compact" :disabled="busy" @click="setServer(true)"><Power :size="14" />立即开启服务</button>
+      </div>
+      <p class="modal-description">可直接对下方任意 AI Agent 一键写入或移除配置（未安装时也会自动创建目录和配置文件），或复制通用 JSON 手动添加。</p>
       <pre>{{ maskedConfiguration }}</pre><div class="mcp-actions"><button class="button primary compact" :disabled="busy" @click="copyConfiguration"><Copy :size="14" />复制连接配置</button><button class="button ghost compact" :disabled="busy" @click="rotateConfirm = !rotateConfirm"><KeyRound :size="14" />重新生成密钥</button></div>
       <div v-if="rotateConfirm" class="mcp-rotation"><p>更新会取消正在执行的工具调用，并使旧配置失效。</p><button class="button secondary compact" :disabled="busy" @click="rotate">确认更新密钥</button></div>
-      <article v-for="client in detectedClients" :key="client.id" class="mcp-card mcp-client-card">
+      <article v-for="client in orderedClients" :key="client.id" class="mcp-card mcp-client-card">
         <div class="mcp-client-header">
-          <div class="mcp-client-title"><strong>{{ client.name }}</strong><span v-if="client.configured" class="mcp-client-badge">已配置</span></div>
-          <button class="button secondary compact" :disabled="busy" @click="configureClient(client.id)">{{ client.configured ? '更新配置' : '一键配置' }}</button>
+          <div class="mcp-client-title">
+            <strong>{{ client.name }}</strong>
+            <span v-if="client.configured" class="mcp-client-badge">已配置</span>
+            <span v-else-if="!client.detected" class="mcp-client-badge muted">未检测到目录</span>
+          </div>
+          <div class="mcp-client-actions">
+            <button v-if="client.configured" class="button ghost compact danger-hover" :disabled="busy" @click="removeClient(client.id)"><Trash2 :size="13" />移除配置</button>
+            <button class="button secondary compact" :disabled="busy" @click="configureClient(client.id)">{{ client.configured ? '更新配置' : '一键配置' }}</button>
+          </div>
         </div>
         <p class="mcp-client-path">{{ client.path }}</p>
-        <p>{{ client.exists ? `仅更新 ${client.section}，并备份原配置。已有同名连接将被替换。` : `将创建配置文件并写入 ${client.section}。` }}</p>
+        <p>{{ client.exists ? `仅更新 ${client.section}，修改前自动备份原配置。` : `将自动创建目录和配置文件并写入 ${client.section}。` }}</p>
       </article>
-      <p v-if="!detectedClients.length" class="modal-note">未检测到已安装的受支持 AI Agent，其他支持 Streamable HTTP 的客户端可使用上面的 JSON 手动连接。</p>
-      <details v-if="undetectedClients.length" class="mcp-other-clients">
-        <summary>查看其他支持的 AI Agent（{{ undetectedClients.length }} 个未检测到）</summary>
-        <ul><li v-for="client in undetectedClients" :key="client.id"><strong>{{ client.name }}</strong><code>{{ client.path }}</code></li></ul>
-      </details>
       <p v-if="error" class="plugin-inline-error" role="alert">{{ error }}</p><p v-if="notice" class="mcp-notice" role="status">{{ notice }}</p>
     </div>
     <template #actions><button class="button secondary" :disabled="busy" @click="connection = undefined">完成</button></template>
@@ -144,20 +175,23 @@ onBeforeUnmount(() => { disposed = true; clearInterval(timer); connection.value 
 .mcp-card { padding: 18px; margin: 14px 0; border: 1px solid var(--line-soft); border-radius: 10px; background: var(--surface-card); }
 .mcp-heading { display: flex; align-items: center; gap: 12px; }.mcp-heading>strong,.mcp-plugin-name { flex: 1; min-width: 0; }.mcp-heading strong { font-size: 14px; }.mcp-heading .switch { flex-shrink: 0; }
 .mcp-card p,.mcp-summary,.mcp-card details,.mcp-connection p { font-size: 12px; color: var(--muted); line-height: 1.8; margin: 9px 0 0; overflow-wrap: anywhere; }.mcp-plugin-name p { margin: 2px 0 0; }.mcp-card summary { cursor: pointer; }
+.mcp-start-guide { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 12px 14px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line-soft)); background: color-mix(in srgb, var(--accent) 10%, var(--surface-inset)); }
+.mcp-connection .mcp-start-guide { margin: 0 0 12px; }
+.mcp-guide-icon { flex-shrink: 0; color: var(--accent); }
+.mcp-guide-body { flex: 1; min-width: 0; }
+.mcp-guide-body strong { display: block; font-size: 13px; color: var(--text); }
+.mcp-guide-body p { margin: 2px 0 0; font-size: 12px; color: var(--muted); line-height: 1.6; }
+.mcp-start-guide button { flex-shrink: 0; }
 .mcp-port form { display: flex; align-items: end; gap: 12px; margin-top: 12px; }.mcp-port label { display: grid; gap: 6px; }.mcp-port input { width: 130px; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--line-soft); color: var(--text); background: var(--surface-inset); }
 .mcp-tool { padding: 14px 0; border-top: 1px solid var(--line-soft); margin-top: 12px; }.mcp-tool code { display: block; font-size: 11px; color: var(--subtle); margin-top: 6px; }
 .mcp-manager pre,.mcp-connection pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; line-height: 1.7; padding: 14px; border-radius: 8px; background: var(--surface-inset); user-select: text; max-height: 250px; overflow: auto; }
 .mcp-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }.mcp-notice { display: flex; align-items: center; gap: 8px; color: var(--accent); overflow-wrap: anywhere; font-size: 12px; }.mcp-rotation { padding: 10px; border: 1px solid var(--line-soft); border-radius: 8px; }.mcp-rotation button { margin-top: 8px; }
 .mcp-client-card { padding: 14px 16px; margin: 10px 0; }
-.mcp-client-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.mcp-client-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mcp-client-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.mcp-client-title { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
 .mcp-client-title strong { font-size: 13px; }
+.mcp-client-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .mcp-client-badge { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--surface-inset); color: var(--accent); border: 1px solid var(--line-soft); }
+.mcp-client-badge.muted { color: var(--subtle); }
 .mcp-client-path { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; }
-.mcp-other-clients { margin-top: 12px; font-size: 12px; color: var(--muted); }
-.mcp-other-clients summary { cursor: pointer; }
-.mcp-other-clients ul { list-style: none; padding: 8px 0 0; margin: 0; display: grid; gap: 8px; }
-.mcp-other-clients li { display: grid; gap: 2px; padding: 8px 10px; border-radius: 8px; background: var(--surface-inset); }
-.mcp-other-clients li strong { font-size: 12px; color: var(--text); }
-.mcp-other-clients li code { font-size: 11px; color: var(--subtle); overflow-wrap: anywhere; }
 </style>

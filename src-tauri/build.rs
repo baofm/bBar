@@ -50,6 +50,7 @@ fn main() {
             "get_mcp_connection",
             "rotate_mcp_key",
             "configure_mcp_client",
+            "remove_mcp_client",
             "set_plugin_tools_enabled",
             "get_catalog_sources",
             "save_catalog_source",

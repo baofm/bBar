@@ -72,6 +72,7 @@ pub fn run() {
             crate::mcp::configuration::get_mcp_connection,
             crate::mcp::configuration::rotate_mcp_key,
             crate::mcp::configuration::configure_mcp_client,
+            crate::mcp::configuration::remove_mcp_client,
             crate::mcp::set_plugin_tools_enabled,
             crate::distribution::get_catalog_sources,
             crate::distribution::save_catalog_source,

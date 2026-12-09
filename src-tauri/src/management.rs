@@ -400,6 +400,14 @@ async fn dispatch(
             )
             .await,
         ),
+        "remove_mcp_client" => value(
+            crate::mcp::configuration::remove_mcp_client(
+                app.clone(),
+                webview.clone(),
+                field(args, "client")?,
+            )
+            .await,
+        ),
         "configure_media" => value(
             crate::media::configure_media(app.clone(), webview.clone(), field(args, "path")?).await,
         ),

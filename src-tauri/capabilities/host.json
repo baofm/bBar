@@ -112,6 +112,7 @@
     "allow-get-mcp-connection",
     "allow-rotate-mcp-key",
     "allow-configure-mcp-client",
+    "allow-remove-mcp-client",
     "allow-set-plugin-tools-enabled",
     "allow-get-catalog-sources",
     "allow-save-catalog-source",

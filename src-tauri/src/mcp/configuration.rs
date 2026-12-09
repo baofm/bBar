@@ -176,14 +176,26 @@ fn codex_dir(home: &Path) -> PathBuf {
         .unwrap_or_else(|| home.join(".codex"))
 }
 
+fn dsh_dir(home: &Path) -> PathBuf {
+    std::env::var_os("DSH_HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".dsh"))
+}
+
+fn xdg_config_dir(home: &Path) -> PathBuf {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".config"))
+}
+
 #[derive(Clone, Copy)]
 enum JsonEntryKind {
     Http,
     UrlOnly,
-    ServerUrl,
     HttpUrl,
     OpenCodeRemote,
-    StreamableHttp,
 }
 
 #[derive(Clone, Copy)]
@@ -193,6 +205,7 @@ enum ClientFormat {
         entry_kind: JsonEntryKind,
     },
     CodexToml,
+    DeepSeekHarnessYaml,
 }
 
 struct ClientSpec {
@@ -212,6 +225,7 @@ impl ClientSpec {
         match self.format {
             ClientFormat::Json { section, .. } => format!("{section}.bbar"),
             ClientFormat::CodexToml => "mcp_servers.bbar".into(),
+            ClientFormat::DeepSeekHarnessYaml => "insert (mcp-bbar)".into(),
         }
     }
 
@@ -241,26 +255,28 @@ impl ClientSpec {
                         .map(|table| table.contains_key("bbar"))
                 })
                 .unwrap_or(false),
+            ClientFormat::DeepSeekHarnessYaml => std::str::from_utf8(&bytes)
+                .ok()
+                .map(|text| {
+                    find_dsh_managed_range(text).ok().flatten().is_some() || dsh_has_bbar_id(text)
+                })
+                .unwrap_or(false),
         }
     }
 }
 
-fn client_specs_for(home: &Path, app_config: &Path, codex: &Path) -> Vec<ClientSpec> {
+fn client_specs_for(
+    home: &Path,
+    app_config: &Path,
+    codex: &Path,
+    dsh: &Path,
+    xdg_config: &Path,
+) -> Vec<ClientSpec> {
     let vscode_user = app_config.join("Code").join("User");
-    let trae_user = app_config.join("Trae").join("User");
-    let trae_cn_user = app_config.join("Trae CN").join("User");
-    let cline_root = vscode_user
-        .join("globalStorage")
-        .join("saoudrizwan.claude-dev");
-    let roo_root = vscode_user
-        .join("globalStorage")
-        .join("rooveterinaryinc.roo-cline");
-    let cursor_dir = home.join(".cursor");
-    let windsurf_dir = home.join(".codeium").join("windsurf");
     let gemini_dir = home.join(".gemini");
-    let antigravity_dir = gemini_dir.join("antigravity");
-    let opencode_dir = home.join(".config").join("opencode");
-    let kiro_dir = home.join(".kiro");
+    let antigravity_dir = gemini_dir.join("config");
+    let opencode_dir = xdg_config.join("opencode");
+    let workbuddy_dir = home.join(".workbuddy");
 
     vec![
         ClientSpec {
@@ -281,33 +297,13 @@ fn client_specs_for(home: &Path, app_config: &Path, codex: &Path) -> Vec<ClientS
             format: ClientFormat::CodexToml,
         },
         ClientSpec {
-            id: "cursor",
-            name: "Cursor",
-            path: cursor_dir.join("mcp.json"),
-            detect_dir: cursor_dir,
-            format: ClientFormat::Json {
-                section: "mcpServers",
-                entry_kind: JsonEntryKind::UrlOnly,
-            },
-        },
-        ClientSpec {
             id: "vscode",
             name: "VS Code",
             path: vscode_user.join("mcp.json"),
-            detect_dir: vscode_user.clone(),
+            detect_dir: vscode_user,
             format: ClientFormat::Json {
                 section: "servers",
                 entry_kind: JsonEntryKind::Http,
-            },
-        },
-        ClientSpec {
-            id: "windsurf",
-            name: "Windsurf",
-            path: windsurf_dir.join("mcp_config.json"),
-            detect_dir: windsurf_dir,
-            format: ClientFormat::Json {
-                section: "mcpServers",
-                entry_kind: JsonEntryKind::ServerUrl,
             },
         },
         ClientSpec {
@@ -327,7 +323,7 @@ fn client_specs_for(home: &Path, app_config: &Path, codex: &Path) -> Vec<ClientS
             detect_dir: antigravity_dir,
             format: ClientFormat::Json {
                 section: "mcpServers",
-                entry_kind: JsonEntryKind::ServerUrl,
+                entry_kind: JsonEntryKind::UrlOnly,
             },
         },
         ClientSpec {
@@ -341,54 +337,21 @@ fn client_specs_for(home: &Path, app_config: &Path, codex: &Path) -> Vec<ClientS
             },
         },
         ClientSpec {
-            id: "cline",
-            name: "Cline",
-            path: cline_root.join("settings").join("cline_mcp_settings.json"),
-            detect_dir: cline_root,
+            id: "workbuddy",
+            name: "WorkBuddy",
+            path: workbuddy_dir.join("mcp.json"),
+            detect_dir: workbuddy_dir,
             format: ClientFormat::Json {
                 section: "mcpServers",
-                entry_kind: JsonEntryKind::StreamableHttp,
+                entry_kind: JsonEntryKind::Http,
             },
         },
         ClientSpec {
-            id: "roo-code",
-            name: "Roo Code",
-            path: roo_root.join("settings").join("mcp_settings.json"),
-            detect_dir: roo_root,
-            format: ClientFormat::Json {
-                section: "mcpServers",
-                entry_kind: JsonEntryKind::StreamableHttp,
-            },
-        },
-        ClientSpec {
-            id: "trae",
-            name: "Trae",
-            path: trae_user.join("mcp.json"),
-            detect_dir: trae_user,
-            format: ClientFormat::Json {
-                section: "mcpServers",
-                entry_kind: JsonEntryKind::UrlOnly,
-            },
-        },
-        ClientSpec {
-            id: "trae-cn",
-            name: "Trae CN",
-            path: trae_cn_user.join("mcp.json"),
-            detect_dir: trae_cn_user,
-            format: ClientFormat::Json {
-                section: "mcpServers",
-                entry_kind: JsonEntryKind::UrlOnly,
-            },
-        },
-        ClientSpec {
-            id: "kiro",
-            name: "Kiro",
-            path: kiro_dir.join("settings").join("mcp.json"),
-            detect_dir: kiro_dir,
-            format: ClientFormat::Json {
-                section: "mcpServers",
-                entry_kind: JsonEntryKind::UrlOnly,
-            },
+            id: "deepseek-harness",
+            name: "DeepSeek Harness",
+            path: dsh.join("cordis.patch.yml"),
+            detect_dir: dsh.to_path_buf(),
+            format: ClientFormat::DeepSeekHarnessYaml,
         },
     ]
 }
@@ -397,7 +360,15 @@ fn client_specs() -> storage::Result<Vec<ClientSpec>> {
     let home = home_dir()?;
     let app_config = app_config_dir(&home);
     let codex = codex_dir(&home);
-    Ok(client_specs_for(&home, &app_config, &codex))
+    let dsh = dsh_dir(&home);
+    let xdg_config = xdg_config_dir(&home);
+    Ok(client_specs_for(
+        &home,
+        &app_config,
+        &codex,
+        &dsh,
+        &xdg_config,
+    ))
 }
 
 fn entry(port: u16, secret: &str) -> Value {
@@ -410,13 +381,9 @@ fn json_entry(kind: JsonEntryKind, port: u16, secret: &str) -> Value {
     match kind {
         JsonEntryKind::Http => json!({"type": "http", "url": url, "headers": headers}),
         JsonEntryKind::UrlOnly => json!({"url": url, "headers": headers}),
-        JsonEntryKind::ServerUrl => json!({"serverUrl": url, "headers": headers}),
         JsonEntryKind::HttpUrl => json!({"httpUrl": url, "headers": headers}),
         JsonEntryKind::OpenCodeRemote => {
             json!({"type": "remote", "url": url, "headers": headers, "enabled": true})
-        }
-        JsonEntryKind::StreamableHttp => {
-            json!({"type": "streamableHttp", "url": url, "headers": headers})
         }
     }
 }
@@ -475,6 +442,157 @@ pub async fn rotate_mcp_key(app: AppHandle, webview: Webview) -> storage::Result
     Ok(())
 }
 
+const DSH_BEGIN_MARKER: &str = "# BEGIN bbar MCP (managed by bBar)";
+const DSH_END_MARKER: &str = "# END bbar MCP";
+
+fn dsh_yaml_block(port: u16, secret: &str) -> String {
+    format!(
+        "{DSH_BEGIN_MARKER}\n\
+         - insert:\n\
+         \x20\x20\x20\x20- id: mcp-bbar\n\
+         \x20\x20\x20\x20\x20\x20name: '@deepseek-ai/dsh-mcp-client'\n\
+         \x20\x20\x20\x20\x20\x20config:\n\
+         \x20\x20\x20\x20\x20\x20\x20\x20serverName: bbar\n\
+         \x20\x20\x20\x20\x20\x20\x20\x20transport: streamable-http\n\
+         \x20\x20\x20\x20\x20\x20\x20\x20url: http://127.0.0.1:{port}/mcp\n\
+         \x20\x20\x20\x20\x20\x20\x20\x20headers:\n\
+         \x20\x20\x20\x20\x20\x20\x20\x20\x20\x20Authorization: Bearer {secret}\n\
+         {DSH_END_MARKER}\n"
+    )
+}
+
+fn find_dsh_managed_range(text: &str) -> storage::Result<Option<(usize, usize)>> {
+    let mut offset = 0usize;
+    let mut begin: Option<usize> = None;
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim();
+        let next_offset = offset + line.len();
+        if begin.is_none() && trimmed == DSH_BEGIN_MARKER {
+            begin = Some(offset);
+        } else if let Some(start) = begin
+            && trimmed == DSH_END_MARKER
+        {
+            return Ok(Some((start, next_offset)));
+        }
+        offset = next_offset;
+    }
+    if begin.is_some() {
+        return Err("DeepSeek Harness 配置中的 bBar 区块不完整，未修改".into());
+    }
+    Ok(None)
+}
+
+fn dsh_has_bbar_id(text: &str) -> bool {
+    text.lines().any(|line| {
+        let trimmed = line.trim();
+        if trimmed.starts_with('#') {
+            return false;
+        }
+        let body = trimmed.strip_prefix('-').map(str::trim).unwrap_or(trimmed);
+        matches!(body, "id: mcp-bbar" | "id: 'mcp-bbar'" | "id: \"mcp-bbar\"")
+    })
+}
+
+fn dsh_first_non_comment_line(text: &str) -> Option<(usize, usize, &str)> {
+    let mut offset = 0usize;
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim();
+        let next_offset = offset + line.len();
+        if !trimmed.is_empty() && !trimmed.starts_with('#') {
+            return Some((offset, next_offset, trimmed));
+        }
+        offset = next_offset;
+    }
+    None
+}
+
+fn render_dsh_yaml(original: Option<&[u8]>, port: u16, secret: &str) -> storage::Result<Vec<u8>> {
+    let block = dsh_yaml_block(port, secret);
+    let Some(bytes) = original else {
+        return Ok(block.into_bytes());
+    };
+    let text =
+        std::str::from_utf8(bytes).map_err(|e| format!("客户端配置不是有效UTF-8，未修改：{e}"))?;
+    if let Some((start, end)) = find_dsh_managed_range(text)? {
+        let mut rendered = String::with_capacity(text.len() + block.len());
+        rendered.push_str(&text[..start]);
+        rendered.push_str(&block);
+        rendered.push_str(&text[end..]);
+        if !rendered.ends_with('\n') {
+            rendered.push('\n');
+        }
+        return Ok(rendered.into_bytes());
+    }
+    if dsh_has_bbar_id(text) {
+        return Err(
+            "DeepSeek Harness 配置中已存在手动添加的 mcp-bbar 条目，请先手动移除后再自动配置"
+                .into(),
+        );
+    }
+    match dsh_first_non_comment_line(text) {
+        None => {
+            let mut rendered = text.to_string();
+            if !rendered.is_empty() && !rendered.ends_with('\n') {
+                rendered.push('\n');
+            }
+            rendered.push_str(&block);
+            Ok(rendered.into_bytes())
+        }
+        Some((start, end, trimmed)) if trimmed == "[]" => {
+            if dsh_first_non_comment_line(&text[end..]).is_some() {
+                return Err("客户端配置不是有效YAML数组，未修改".into());
+            }
+            let mut rendered = String::with_capacity(text.len() + block.len());
+            rendered.push_str(&text[..start]);
+            rendered.push_str(&block);
+            rendered.push_str(&text[end..]);
+            if !rendered.ends_with('\n') {
+                rendered.push('\n');
+            }
+            Ok(rendered.into_bytes())
+        }
+        Some((_, _, trimmed)) if trimmed == "-" || trimmed.starts_with("- ") => {
+            let mut rendered = text.to_string();
+            if !rendered.ends_with('\n') {
+                rendered.push('\n');
+            }
+            if !rendered.ends_with("\n\n") {
+                rendered.push('\n');
+            }
+            rendered.push_str(&block);
+            Ok(rendered.into_bytes())
+        }
+        Some(_) => Err("客户端配置不是有效YAML数组，未修改".into()),
+    }
+}
+
+fn render_dsh_yaml_remove(original: &[u8]) -> storage::Result<Vec<u8>> {
+    let text = std::str::from_utf8(original)
+        .map_err(|e| format!("客户端配置不是有效UTF-8，未修改：{e}"))?;
+    let Some((start, end)) = find_dsh_managed_range(text)? else {
+        if dsh_has_bbar_id(text) {
+            return Err("mcp-bbar 条目并非由 bBar 自动写入，请手动编辑配置文件移除".into());
+        }
+        return Err("该客户端尚未配置 bBar".into());
+    };
+    let mut rendered = String::with_capacity(text.len());
+    rendered.push_str(text[..start].trim_end_matches(['\r', '\n']));
+    let suffix = text[end..].trim_start_matches(['\r', '\n']);
+    if !rendered.is_empty() && !suffix.is_empty() {
+        rendered.push('\n');
+    }
+    rendered.push_str(suffix);
+    if dsh_first_non_comment_line(&rendered).is_none() {
+        if !rendered.is_empty() && !rendered.ends_with('\n') {
+            rendered.push('\n');
+        }
+        rendered.push_str("[]\n");
+    } else if !rendered.ends_with('\n') {
+        rendered.push('\n');
+    }
+    Ok(rendered.into_bytes())
+}
+
 fn render_json_config(
     original: Option<&[u8]>,
     section: &str,
@@ -492,6 +610,24 @@ fn render_json_config(
         .as_object_mut()
         .ok_or_else(|| format!("{section} 应为对象，未修改"))?;
     servers.insert("bbar".into(), server);
+    let rendered = format!(
+        "{}\n",
+        serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?
+    );
+    Ok(rendered.into_bytes())
+}
+
+fn render_json_remove(original: &[u8], section: &str) -> storage::Result<Vec<u8>> {
+    let mut value: Value = serde_json::from_slice(original)
+        .map_err(|e| format!("客户端配置不是有效JSON，未修改：{e}"))?;
+    let object = value.as_object_mut().ok_or("客户端配置应为JSON对象")?;
+    let servers = object
+        .get_mut(section)
+        .and_then(Value::as_object_mut)
+        .ok_or("该客户端尚未配置 bBar")?;
+    if servers.remove("bbar").is_none() {
+        return Err("该客户端尚未配置 bBar".into());
+    }
     let rendered = format!(
         "{}\n",
         serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?
@@ -545,49 +681,44 @@ fn render_codex_toml(original: Option<&[u8]>, port: u16, secret: &str) -> storag
     Ok(rendered.into_bytes())
 }
 
-fn write_client_spec(
-    spec: &ClientSpec,
-    port: u16,
-    secret: &str,
-) -> storage::Result<Option<PathBuf>> {
-    if !spec.detected() {
-        return Err(format!(
-            "未检测到 {} 的配置目录，请先安装或启动一次该客户端",
-            spec.name
-        ));
-    }
-    let path = &spec.path;
-    if path.is_dir() {
-        return Err("配置文件路径是目录，未修改".into());
-    }
-    let original = if path.is_file() {
-        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-        if bytes.len() > 4 * 1024 * 1024 {
-            return Err("客户端配置超过4MiB，未修改".into());
-        }
-        Some(bytes)
+fn render_codex_toml_remove(original: &[u8]) -> storage::Result<Vec<u8>> {
+    let text = std::str::from_utf8(original)
+        .map_err(|e| format!("客户端配置不是有效UTF-8，未修改：{e}"))?;
+    let mut doc: toml_edit::DocumentMut = text
+        .parse()
+        .map_err(|e| format!("客户端配置不是有效TOML，未修改：{e}"))?;
+    let servers_item = doc.get_mut("mcp_servers").ok_or("该客户端尚未配置 bBar")?;
+    let removed = if let Some(table) = servers_item.as_table_mut() {
+        table.remove("bbar").is_some()
+    } else if let Some(inline) = servers_item
+        .as_value_mut()
+        .and_then(|value| value.as_inline_table_mut())
+    {
+        inline.remove("bbar").is_some()
     } else {
-        None
+        return Err("mcp_servers 应为表，未修改".into());
     };
+    if !removed {
+        return Err("该客户端尚未配置 bBar".into());
+    }
+    let mut rendered = doc.to_string();
+    if !rendered.is_empty() && !rendered.ends_with('\n') {
+        rendered.push('\n');
+    }
+    Ok(rendered.into_bytes())
+}
 
-    let updated = match spec.format {
-        ClientFormat::Json {
-            section,
-            entry_kind,
-        } => render_json_config(
-            original.as_deref(),
-            section,
-            json_entry(entry_kind, port, secret),
-        )?,
-        ClientFormat::CodexToml => render_codex_toml(original.as_deref(), port, secret)?,
-    };
-
+fn persist_atomic_with_backup(
+    path: &Path,
+    original: Option<Vec<u8>>,
+    updated: &[u8],
+) -> storage::Result<Option<PathBuf>> {
     let parent = path.parent().ok_or("配置文件路径无效")?;
     if !parent.exists() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let mut temporary = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
-    temporary.write_all(&updated).map_err(|e| e.to_string())?;
+    temporary.write_all(updated).map_err(|e| e.to_string())?;
     temporary.as_file().sync_all().map_err(|e| e.to_string())?;
 
     if let Some(original_bytes) = original {
@@ -614,6 +745,63 @@ fn write_client_spec(
     }
 }
 
+fn write_client_spec(
+    spec: &ClientSpec,
+    port: u16,
+    secret: &str,
+) -> storage::Result<Option<PathBuf>> {
+    let path = &spec.path;
+    if path.is_dir() {
+        return Err("配置文件路径是目录，未修改".into());
+    }
+    let original = if path.is_file() {
+        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+        if bytes.len() > 4 * 1024 * 1024 {
+            return Err("客户端配置超过4MiB，未修改".into());
+        }
+        Some(bytes)
+    } else {
+        None
+    };
+
+    let updated = match spec.format {
+        ClientFormat::Json {
+            section,
+            entry_kind,
+        } => render_json_config(
+            original.as_deref(),
+            section,
+            json_entry(entry_kind, port, secret),
+        )?,
+        ClientFormat::CodexToml => render_codex_toml(original.as_deref(), port, secret)?,
+        ClientFormat::DeepSeekHarnessYaml => render_dsh_yaml(original.as_deref(), port, secret)?,
+    };
+
+    persist_atomic_with_backup(path, original, &updated)
+}
+
+fn remove_client_spec(spec: &ClientSpec) -> storage::Result<Option<PathBuf>> {
+    let path = &spec.path;
+    if path.is_dir() {
+        return Err("配置文件路径是目录，未修改".into());
+    }
+    if !path.is_file() {
+        return Err("该客户端尚未配置 bBar".into());
+    }
+    let original = std::fs::read(path).map_err(|e| e.to_string())?;
+    if original.len() > 4 * 1024 * 1024 {
+        return Err("客户端配置超过4MiB，未修改".into());
+    }
+
+    let updated = match spec.format {
+        ClientFormat::Json { section, .. } => render_json_remove(&original, section)?,
+        ClientFormat::CodexToml => render_codex_toml_remove(&original)?,
+        ClientFormat::DeepSeekHarnessYaml => render_dsh_yaml_remove(&original)?,
+    };
+
+    persist_atomic_with_backup(path, Some(original), &updated)
+}
+
 #[tauri::command]
 pub async fn configure_mcp_client(
     app: AppHandle,
@@ -637,19 +825,70 @@ pub async fn configure_mcp_client(
     }))
 }
 
+#[tauri::command]
+pub async fn remove_mcp_client(
+    app: AppHandle,
+    webview: Webview,
+    client: String,
+) -> storage::Result<Value> {
+    crate::commands::host(&webview)?;
+    let spec = client_specs()?
+        .into_iter()
+        .find(|spec| spec.id == client)
+        .ok_or("暂不支持自动移除此客户端配置，请手动编辑配置文件")?;
+    let state = app.state::<AppState>();
+    let _control = state.mcp.control.lock().await;
+    let backup = remove_client_spec(&spec)?;
+    Ok(json!({
+        "id": spec.id,
+        "name": spec.name,
+        "path": spec.path,
+        "backup": backup,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn test_specs(home: &Path) -> Vec<ClientSpec> {
+        client_specs_for(
+            home,
+            &home.join("appdata"),
+            &home.join(".codex"),
+            &home.join(".dsh"),
+            &home.join(".config"),
+        )
+    }
 
     fn find_spec<'a>(specs: &'a [ClientSpec], id: &str) -> &'a ClientSpec {
         specs.iter().find(|spec| spec.id == id).unwrap()
     }
 
     #[test]
-    fn client_merge_preserves_existing_settings_and_keeps_exact_backup() {
+    fn client_list_contains_only_supported_agents() {
         let dir = tempfile::tempdir().unwrap();
-        let home = dir.path();
-        let specs = client_specs_for(home, &home.join("appdata"), &home.join(".codex"));
+        let specs = test_specs(dir.path());
+        let ids: Vec<&str> = specs.iter().map(|spec| spec.id).collect();
+        assert_eq!(
+            ids,
+            vec![
+                "claude-code",
+                "codex",
+                "vscode",
+                "gemini-cli",
+                "antigravity",
+                "opencode",
+                "workbuddy",
+                "deepseek-harness",
+            ]
+        );
+    }
+
+    #[test]
+    fn client_merge_and_remove_preserve_existing_settings_and_keep_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let specs = test_specs(dir.path());
         let claude = find_spec(&specs, "claude-code");
         let original =
             br#"{"theme":"dark","projects":{"x":{}},"mcpServers":{"other":{"url":"http://localhost:1"}}}"#;
@@ -677,13 +916,21 @@ mod tests {
             value["mcpServers"]["bbar"]["headers"]["Authorization"],
             "Bearer test-secret"
         );
+
+        let remove_backup = remove_client_spec(claude).unwrap().unwrap();
+        assert!(remove_backup.is_file());
+        assert!(!claude.configured());
+        let after: Value = serde_json::from_slice(&std::fs::read(&claude.path).unwrap()).unwrap();
+        assert_eq!(after["theme"], "dark");
+        assert!(after["mcpServers"].get("other").is_some());
+        assert!(after["mcpServers"].get("bbar").is_none());
+        assert!(remove_client_spec(claude).is_err());
     }
 
     #[test]
     fn malformed_client_configuration_is_never_replaced() {
         let dir = tempfile::tempdir().unwrap();
-        let home = dir.path();
-        let specs = client_specs_for(home, &home.join("appdata"), &home.join(".codex"));
+        let specs = test_specs(dir.path());
         let claude = find_spec(&specs, "claude-code");
         for text in ["broken", "[]", r#"{"mcpServers":[]}"#] {
             std::fs::write(&claude.path, text).unwrap();
@@ -693,40 +940,33 @@ mod tests {
     }
 
     #[test]
-    fn creates_new_config_when_client_dir_detected_without_file() {
+    fn configures_even_when_client_dir_not_detected() {
         let dir = tempfile::tempdir().unwrap();
-        let home = dir.path();
-        let app_config = home.join("appdata");
-        let specs = client_specs_for(home, &app_config, &home.join(".codex"));
+        let specs = test_specs(dir.path());
 
-        // Cursor: ~/.cursor exists, mcp.json does not yet exist
-        let cursor = find_spec(&specs, "cursor");
-        assert!(!cursor.detected());
-        assert!(write_client_spec(cursor, 53335, "sec").is_err());
-
-        std::fs::create_dir_all(&cursor.detect_dir).unwrap();
-        assert!(cursor.detected());
-        assert!(!cursor.configured());
-        let backup = write_client_spec(cursor, 53335, "sec").unwrap();
+        let workbuddy = find_spec(&specs, "workbuddy");
+        assert!(!workbuddy.detected());
+        assert!(!workbuddy.configured());
+        let backup = write_client_spec(workbuddy, 53335, "sec").unwrap();
         assert!(backup.is_none());
-        assert!(cursor.configured());
-        let value: Value = serde_json::from_slice(&std::fs::read(&cursor.path).unwrap()).unwrap();
+        assert!(workbuddy.detected());
+        assert!(workbuddy.configured());
+        let value: Value =
+            serde_json::from_slice(&std::fs::read(&workbuddy.path).unwrap()).unwrap();
         assert_eq!(
             value["mcpServers"]["bbar"],
-            json!({"url": "http://127.0.0.1:53335/mcp", "headers": {"Authorization": "Bearer sec"}})
+            json!({"type": "http", "url": "http://127.0.0.1:53335/mcp", "headers": {"Authorization": "Bearer sec"}})
         );
     }
 
     #[test]
-    fn vscode_windsurf_gemini_opencode_cline_write_expected_schemas() {
+    fn vscode_gemini_antigravity_opencode_workbuddy_write_expected_paths_and_schemas() {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path();
-        let app_config = home.join("appdata");
-        let specs = client_specs_for(home, &app_config, &home.join(".codex"));
+        let specs = test_specs(home);
 
         // VS Code uses top-level "servers"
         let vscode = find_spec(&specs, "vscode");
-        std::fs::create_dir_all(&vscode.detect_dir).unwrap();
         write_client_spec(vscode, 53335, "sec").unwrap();
         let value: Value = serde_json::from_slice(&std::fs::read(&vscode.path).unwrap()).unwrap();
         assert_eq!(value["servers"]["bbar"]["type"], "http");
@@ -736,19 +976,8 @@ mod tests {
         );
         assert!(vscode.configured());
 
-        // Windsurf uses "serverUrl"
-        let windsurf = find_spec(&specs, "windsurf");
-        std::fs::create_dir_all(&windsurf.detect_dir).unwrap();
-        write_client_spec(windsurf, 53335, "sec").unwrap();
-        let value: Value = serde_json::from_slice(&std::fs::read(&windsurf.path).unwrap()).unwrap();
-        assert_eq!(
-            value["mcpServers"]["bbar"]["serverUrl"],
-            "http://127.0.0.1:53335/mcp"
-        );
-
         // Gemini CLI uses "httpUrl"
         let gemini = find_spec(&specs, "gemini-cli");
-        std::fs::create_dir_all(&gemini.detect_dir).unwrap();
         write_client_spec(gemini, 53335, "sec").unwrap();
         let value: Value = serde_json::from_slice(&std::fs::read(&gemini.path).unwrap()).unwrap();
         assert_eq!(
@@ -756,31 +985,36 @@ mod tests {
             "http://127.0.0.1:53335/mcp"
         );
 
+        // Antigravity uses ~/.gemini/config/mcp_config.json with "url"
+        let antigravity = find_spec(&specs, "antigravity");
+        assert_eq!(
+            antigravity.path,
+            home.join(".gemini").join("config").join("mcp_config.json")
+        );
+        write_client_spec(antigravity, 53335, "sec").unwrap();
+        let value: Value =
+            serde_json::from_slice(&std::fs::read(&antigravity.path).unwrap()).unwrap();
+        assert_eq!(
+            value["mcpServers"]["bbar"]["url"],
+            "http://127.0.0.1:53335/mcp"
+        );
+        assert!(value["mcpServers"]["bbar"].get("serverUrl").is_none());
+
         // OpenCode uses "mcp" with "type": "remote" and "enabled": true
         let opencode = find_spec(&specs, "opencode");
-        std::fs::create_dir_all(&opencode.detect_dir).unwrap();
         write_client_spec(opencode, 53335, "sec").unwrap();
         let value: Value = serde_json::from_slice(&std::fs::read(&opencode.path).unwrap()).unwrap();
         assert_eq!(value["mcp"]["bbar"]["type"], "remote");
         assert_eq!(value["mcp"]["bbar"]["enabled"], true);
         assert!(opencode.configured());
-
-        // Cline uses "streamableHttp" and creates nested settings/ dir
-        let cline = find_spec(&specs, "cline");
-        std::fs::create_dir_all(&cline.detect_dir).unwrap();
-        write_client_spec(cline, 53335, "sec").unwrap();
-        let value: Value = serde_json::from_slice(&std::fs::read(&cline.path).unwrap()).unwrap();
-        assert_eq!(value["mcpServers"]["bbar"]["type"], "streamableHttp");
     }
 
     #[test]
-    fn codex_toml_preserves_comments_and_other_servers() {
+    fn codex_toml_preserves_comments_other_servers_and_supports_remove() {
         let dir = tempfile::tempdir().unwrap();
-        let home = dir.path();
-        let codex_home = home.join(".codex");
-        let specs = client_specs_for(home, &home.join("appdata"), &codex_home);
+        let specs = test_specs(dir.path());
         let codex = find_spec(&specs, "codex");
-        std::fs::create_dir_all(&codex_home).unwrap();
+        std::fs::create_dir_all(&codex.detect_dir).unwrap();
         let original =
             b"# user comment\nmodel = \"gpt-5\"\n\n[mcp_servers.other]\ncommand = \"npx\"\n";
         std::fs::write(&codex.path, original).unwrap();
@@ -807,10 +1041,77 @@ mod tests {
             Some("Bearer codex-secret")
         );
 
+        // Remove keeps comment and other servers intact
+        remove_client_spec(codex).unwrap().unwrap();
+        assert!(!codex.configured());
+        let after = std::fs::read_to_string(&codex.path).unwrap();
+        assert!(after.contains("# user comment"));
+        let doc: toml_edit::DocumentMut = after.parse().unwrap();
+        assert_eq!(doc["mcp_servers"]["other"]["command"].as_str(), Some("npx"));
+        assert!(doc["mcp_servers"].get("bbar").is_none());
+
         // Malformed TOML is never overwritten
         let broken = "model = [unterminated";
         std::fs::write(&codex.path, broken).unwrap();
         assert!(write_client_spec(codex, 53335, "sec").is_err());
         assert_eq!(std::fs::read_to_string(&codex.path).unwrap(), broken);
+    }
+
+    #[test]
+    fn deepseek_harness_yaml_handles_empty_array_existing_entries_and_remove() {
+        let dir = tempfile::tempdir().unwrap();
+        let specs = test_specs(dir.path());
+        let dsh = find_spec(&specs, "deepseek-harness");
+
+        // Fresh write when ~/.dsh does not exist
+        assert!(!dsh.detected());
+        assert!(!dsh.configured());
+        assert!(write_client_spec(dsh, 53335, "sec1").unwrap().is_none());
+        assert!(dsh.configured());
+        let content = std::fs::read_to_string(&dsh.path).unwrap();
+        assert!(content.contains("id: mcp-bbar"));
+        assert!(content.contains("Authorization: Bearer sec1"));
+
+        // Updating replaces in-place
+        write_client_spec(dsh, 54000, "sec2").unwrap().unwrap();
+        let updated = std::fs::read_to_string(&dsh.path).unwrap();
+        assert!(updated.contains("http://127.0.0.1:54000/mcp"));
+        assert!(updated.contains("Authorization: Bearer sec2"));
+        assert!(!updated.contains("sec1"));
+
+        // Removing when it was the only entry writes valid empty YAML array `[]`
+        remove_client_spec(dsh).unwrap().unwrap();
+        assert!(!dsh.configured());
+        assert_eq!(std::fs::read_to_string(&dsh.path).unwrap().trim(), "[]");
+
+        // Preserves user comments and !!js entries on configure and remove
+        let existing =
+            "# custom dsh patch\n- id: custom\n  config:\n    token: !!js process.env.TOKEN\n";
+        std::fs::write(&dsh.path, existing).unwrap();
+        write_client_spec(dsh, 53335, "sec3").unwrap().unwrap();
+        let merged = std::fs::read_to_string(&dsh.path).unwrap();
+        assert!(merged.contains("# custom dsh patch"));
+        assert!(merged.contains("token: !!js process.env.TOKEN"));
+        assert!(merged.contains("Authorization: Bearer sec3"));
+
+        remove_client_spec(dsh).unwrap().unwrap();
+        let restored = std::fs::read_to_string(&dsh.path).unwrap();
+        assert!(restored.contains("# custom dsh patch"));
+        assert!(restored.contains("token: !!js process.env.TOKEN"));
+        assert!(!restored.contains("mcp-bbar"));
+
+        // Replaces empty `[]` with comments cleanly
+        std::fs::write(&dsh.path, "# header comment\n[]\n").unwrap();
+        write_client_spec(dsh, 53335, "sec4").unwrap().unwrap();
+        let from_empty = std::fs::read_to_string(&dsh.path).unwrap();
+        assert!(from_empty.contains("# header comment"));
+        assert!(!from_empty.contains("[]"));
+        assert!(from_empty.contains("Authorization: Bearer sec4"));
+
+        // Rejects non-array YAML without modifying
+        let bad = "foo: bar\n";
+        std::fs::write(&dsh.path, bad).unwrap();
+        assert!(write_client_spec(dsh, 53335, "sec5").is_err());
+        assert_eq!(std::fs::read_to_string(&dsh.path).unwrap(), bad);
     }
 }
