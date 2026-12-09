@@ -8,7 +8,7 @@
 
 用快捷键搜索应用、系统入口和插件工具；把常用操作留在一处，用键盘快速完成。
 
-[![最新版本](https://img.shields.io/badge/版本-v0.2.7-238636)](https://github.com/baofm/bBar/releases/latest)
+[![最新版本](https://img.shields.io/badge/版本-v0.2.8-238636)](https://github.com/baofm/bBar/releases/latest)
 [![License](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
 ![平台](https://img.shields.io/badge/平台-Windows%2011%20x64-0078D4)
 ![技术栈](https://img.shields.io/badge/Tauri-2-orange)
@@ -134,7 +134,7 @@ macOS 使用 Xcode Command Line Tools 和相同的 Node/pnpm/Rust 工具链，�
 - [插件基座设计与验收](docs/插件基座设计定稿.md)
 - [插件作者文档](bbar-plugin-dev/docs/README.md)
 - [应用检查更新与发布](docs/应用更新.md)
-- [0.2.7 中文发行说明](docs/releases/0.2.7.md)
+- [0.2.8 中文发行说明](docs/releases/0.2.8.md)
 
 ## 开源协议与安全
 
