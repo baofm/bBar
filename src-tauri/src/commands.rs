@@ -787,6 +787,8 @@ pub(crate) fn apply_restored_settings(
     let theme = json!(settings.theme).to_string();
     let detach_shortcut = json!(settings.detach_shortcut).to_string();
     windows::appearance::update_theme(app, &settings.theme);
+    windows::appearance::update_theme_color(app, &settings.theme_color);
+    windows::appearance::update_topbar_accent_line(app, settings.topbar_accent_line);
     windows::appearance::update_transparency(app, settings.background_transparency());
     crate::super_panel::changed(app);
     for token in state.active.lock().unwrap().keys() {
@@ -897,6 +899,9 @@ fn save_settings_inner(
     if !["dark", "light", "system"].contains(&settings.theme.as_str()) {
         return Err("无效的主题".into());
     }
+    if !["ocean", "neutral", "emerald", "amber"].contains(&settings.theme_color.as_str()) {
+        return Err("无效的主题配色".into());
+    }
     if settings.shortcut.len() > 100 || !settings.shortcut.contains('+') {
         return Err("请使用包含修饰键的快捷键，例如 Alt+Shift+Space".into());
     }
@@ -994,6 +999,12 @@ fn save_settings_inner(
     let detach_shortcut =
         serde_json::to_string(&settings.detach_shortcut).map_err(|e| e.to_string())?;
     windows::appearance::update_theme(&app, &settings.theme);
+    if previous.theme_color != settings.theme_color {
+        windows::appearance::update_theme_color(&app, &settings.theme_color);
+    }
+    if previous.topbar_accent_line != settings.topbar_accent_line {
+        windows::appearance::update_topbar_accent_line(&app, settings.topbar_accent_line);
+    }
     if previous.background_transparency() != settings.background_transparency() {
         windows::appearance::update_transparency(&app, settings.background_transparency());
     }

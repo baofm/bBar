@@ -55,6 +55,8 @@ pub fn start(app: &AppHandle) {
             "app-update-progress",
             "app-icons-changed",
             "development-status",
+            "theme-color-changed",
+            "topbar-accent-line-changed",
             "acrylic-transparency-changed",
             #[cfg(target_os = "macos")]
             "macos-transparency-changed",

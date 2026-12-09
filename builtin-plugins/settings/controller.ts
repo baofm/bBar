@@ -1,7 +1,7 @@
 import { acceptPlatform, isMac } from '../../src/platform'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { invoke, listen, type UnlistenFn } from '../../src/management'
-import { applyTheme, applyAcrylicTransparency, applyMacosTransparency, applyWindowAppearance, type WindowAppearance } from '../../src/appearance'
+import { applyTheme, applyThemeColor, applyTopbarAccentLine, applyAcrylicTransparency, applyMacosTransparency, applyWindowAppearance, type WindowAppearance } from '../../src/appearance'
 import { initializeShortcutRecorder } from '../../src/shortcutRecorder'
 import type { CommandItem, CommandMenuItem, CommandMenuSource, DevelopmentStatus, ExecuteResult, PluginDetailsTab, PluginHistoryEntry, PluginInfo, PluginInspection, PluginReloadResult, SearchResult, Settings, Snapshot } from '../../src/types'
 import type { PanelSettings } from '../../src/superPanelTypes'
@@ -183,6 +183,8 @@ export function useSettings(waitForPage: () => Promise<void>) {
     void window.bbar.configureSubInput({ visible: view.value === 'apps' || view.value === 'plugins' && !selectedPluginId.value, placeholder: view.value === 'apps' ? '搜索本地应用…' : '搜索已安装的插件…' }).catch(error => notify(message(error), 'error'))
   }, { immediate: true })
   watch(() => displayedSettings.value?.theme, theme => { if (theme) applyTheme(theme) })
+  watch(() => displayedSettings.value?.themeColor, color => { if (color) applyThemeColor(color) })
+  watch(() => displayedSettings.value?.topbarAccentLine, enabled => { if (enabled !== undefined) applyTopbarAccentLine(enabled) })
   watch([() => isMac.value ? displayedSettings.value?.macosTransparency : displayedSettings.value?.acrylicTransparency, transparencyPreview], ([saved, preview]) => {
     if (saved !== undefined) { (isMac.value ? applyMacosTransparency : applyAcrylicTransparency)(preview ?? saved); void invoke('preview_transparency', { value: preview ?? saved }).catch(error => notify(message(error), 'error')) }
   })
@@ -240,6 +242,10 @@ export function useSettings(waitForPage: () => Promise<void>) {
         initializeShortcutRecorder(error => notify(message(error), 'error')),
         listen('catalog-changed', refreshAfterChange),
         listen('settings-changed', refreshAfterChange),
+        listen<string>('theme-color-changed', event => applyThemeColor(event.payload)),
+        listen<boolean>('topbar-accent-line-changed', event => applyTopbarAccentLine(event.payload)),
+        listen<number | null>('acrylic-transparency-changed', event => applyAcrylicTransparency(event.payload)),
+        listen<number | null>('macos-transparency-changed', event => applyMacosTransparency(event.payload)),
         listen<Record<string, DevelopmentStatus>>('development-status', event => { developmentStatus.value = event.payload }),
       ]))
       // Request in parallel, but apply in the original order and only once all succeed.

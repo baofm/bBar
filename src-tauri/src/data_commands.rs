@@ -338,7 +338,10 @@ pub async fn export_plugin_data(
             .map_err(|e| e.to_string())?
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|e| e.to_string())?;
-        let bytes = serde_json::to_vec_pretty(&json!({"format":"bbar-raw-plugin-data","restorable":false,"pluginId":id,"rows":rows})).map_err(|e| e.to_string())?;
+        let bytes = serde_json::to_vec_pretty(
+            &json!({"format":"bbar-raw-plugin-data","restorable":false,"pluginId":id,"rows":rows}),
+        )
+        .map_err(|e| e.to_string())?;
         backup::atomic_write(file.path(), &bytes)?;
     } else {
         let backup = store.backup(Some(&Selection {

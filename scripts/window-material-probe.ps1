@@ -24,6 +24,16 @@ public static class MaterialProbe {
  [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr window,uint attribute,out int value,uint size);
  [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr window,uint attribute,ref int value,uint size);
  public static int Attribute(IntPtr window,uint attribute) { int value; var result=DwmGetWindowAttribute(window,attribute,out value,4); if(result!=0)throw new Exception("DWM read failed: "+result);return value; }
+ // Sample the two sides of the red/blue fixture, inside the window border.
+ // A stale solid DWM brush has almost no contrast even when attribute 38 is 3.
+ public static double BackdropContrast(Bitmap bitmap) {
+  double left=0,right=0;int count=0;
+  for(var y=100;y<bitmap.Height-50;y+=4)for(var x=20;x<40;x+=2) {
+   var l=bitmap.GetPixel(x,y);var r=bitmap.GetPixel(bitmap.Width-x,y);
+   left+=l.R-l.B;right+=r.R-r.B;count++;
+  }
+  return count==0?0:(left-right)/count;
+ }
 }
 public class MaterialBackdrop : Form {
  public bool Swapped;
@@ -72,7 +82,7 @@ $graphics=[System.Drawing.Graphics]::FromImage($bitmap)
 try{
   $graphics.CopyFromScreen($rect.left,$rect.top,0,0,$bitmap.Size)
   $bitmap.Save((Join-Path $directory 'window.png'),[System.Drawing.Imaging.ImageFormat]::Png)
-  $metadata=[pscustomobject]@{processId=$ProcessId;handle=$WindowHandle;backdrop=[MaterialProbe]::Attribute($handle,38);corner=[MaterialProbe]::Attribute($handle,33);dark=[MaterialProbe]::Attribute($handle,20);foreground=[MaterialProbe]::GetForegroundWindow().ToInt64();left=$rect.left;top=$rect.top;width=$bitmap.Width;height=$bitmap.Height}
+  $metadata=[pscustomobject]@{processId=$ProcessId;handle=$WindowHandle;backdrop=[MaterialProbe]::Attribute($handle,38);corner=[MaterialProbe]::Attribute($handle,33);dark=[MaterialProbe]::Attribute($handle,20);foreground=[MaterialProbe]::GetForegroundWindow().ToInt64();left=$rect.left;top=$rect.top;width=$bitmap.Width;height=$bitmap.Height;backdropContrast=[MaterialProbe]::BackdropContrast($bitmap)}
   $json=$metadata | ConvertTo-Json
   [IO.File]::WriteAllText((Join-Path $directory 'native.json'),$json,[Text.UTF8Encoding]::new($false))
   $json

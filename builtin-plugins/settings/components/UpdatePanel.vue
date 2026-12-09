@@ -106,8 +106,8 @@ onBeforeUnmount(() => { disposed = true; tokenDraft.value = ''; unlisten?.() })
       </article>
       <div class="settings-card update-access">
         <h2><KeyRound :size="16" />GitHub 访问凭据</h2>
-        <p>私有仓库的 Releases 需要有读取权限的访问令牌。请为 <strong>baofm/bBar</strong> 授予 <strong>Contents: Read-only</strong>；公开仓库无需令牌。</p>
-        <p class="update-token-status">{{ state.hasToken ? '此设备已配置令牌。已保存的内容不会回显。' : '此设备尚未配置令牌；当前私有更新源需要配置后访问。' }}</p>
+        <p>公开仓库 <strong>{{ state.repository }}</strong> 的 Releases 无需令牌即可检查与下载；如遇请求频率限制或访问私有仓库，可为 <strong>{{ state.repository }}</strong> 配置 <strong>Contents: Read-only</strong> 访问令牌。</p>
+        <p class="update-token-status">{{ state.hasToken ? '此设备已配置令牌。已保存的内容不会回显。' : '此设备尚未配置令牌；当前公开更新源可直接访问。' }}</p>
         <form class="update-token-form" @submit.prevent="configure(state.includePrerelease, tokenDraft)">
           <input v-model="tokenDraft" type="password" autocomplete="off" spellcheck="false" aria-label="GitHub 只读访问令牌" placeholder="输入只读访问令牌" :disabled="locked" />
           <button class="button secondary compact" type="submit" :disabled="locked || !tokenDraft.trim()">{{ state.hasToken ? '替换令牌' : '保存令牌' }}</button>

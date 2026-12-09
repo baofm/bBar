@@ -240,8 +240,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = storage::Store::open(&dir.path().join("test.db")).unwrap();
         let mut manifest: crate::models::Manifest =
-            serde_json::from_str(include_str!("../../tests/fixtures/ui-probe/bbar.json"))
-                .unwrap();
+            serde_json::from_str(include_str!("../../tests/fixtures/ui-probe/bbar.json")).unwrap();
         manifest.tools.push(serde_json::from_value(json!({"name":"echo","title":"回显","description":"返回文字","commandId":"plugin:test.bbar.ui-probe:main:open","inputSchema":{"type":"object"}})).unwrap());
         let mut record = crate::models::PluginRecord {
             manifest,

@@ -2,11 +2,13 @@
 import { hostPlatform, isMac } from '../../../src/platform'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Check, Monitor, Moon, Sun, Keyboard, Info } from '@lucide/vue'
-import type { Settings, Theme, PluginDetails, BrowserRuntimeStatus } from '../../../src/types'
+import type { Settings, Theme, ThemeColor, PluginDetails, BrowserRuntimeStatus } from '../../../src/types'
 import { invoke, listen, type UnlistenFn } from '../../../src/management'
 import { shortcutFromEvent, formatShortcut } from '../../../src/shortcutKeys'
 import { resolvedTheme } from '../../../src/appearance'
 import SettingSelect from '../../../src/components/SettingSelect.vue'
+import PluginStatusIcon from '../../../src/components/PluginStatusIcon.vue'
+import BrandMark from '../../../src/components/BrandMark.vue'
 
 const props = defineProps<{ settings: Settings; shortcutError: string | null; autostartError: string | null; busy: boolean }>()
 const emit = defineEmits<{ change: [settings: Partial<Settings>]; previewTransparency: [value: number | undefined] }>()
@@ -73,6 +75,12 @@ const themes: { value: Theme; title: string; icon: typeof Moon }[] = [
   { value: 'light', title: '浅色', icon: Sun },
   { value: 'system', title: '跟随系统', icon: Monitor },
 ]
+const themeColors: { value: ThemeColor; label: string; swatch: string }[] = [
+  { value: 'ocean', label: '蓝色', swatch: 'linear-gradient(135deg, #60a5fa, #2563eb)' },
+  { value: 'neutral', label: '灰色', swatch: 'linear-gradient(135deg, #404040, #8bcaff)' },
+  { value: 'emerald', label: '绿色', swatch: 'linear-gradient(135deg, #34d399, #0f8a6c)' },
+  { value: 'amber', label: '橙色', swatch: 'linear-gradient(135deg, #f5b553, #c27814)' },
+]
 const wakeOptions = [
   { key: 'doubleCtrl', label: '双击 Ctrl 唤起', description: '连续轻按两次 Ctrl，显示或隐藏搜索框。' },
   { key: 'floatingBall', label: '悬浮球', description: '单击显示或隐藏主面板，双击清空搜索并退出设置或插件页，右键打开菜单。支持拖动移位、拖入文件和长按截图。' },
@@ -82,6 +90,12 @@ const searchOptions = [
   { key: 'spaceToOpen', label: '空格键执行打开', description: '在搜索框按空格打开选中结果；Shift+空格仍可输入空格。' },
 ] as const
 const searchModes = [{ value: 'aggregate', label: '聚合模式' }, { value: 'list', label: '列表模式' }] as const
+const loadingAnimations = [
+  { value: 'orbit', label: '细环追光' },
+  { value: 'pulse', label: '柔光呼吸' },
+  { value: 'sweep', label: '高光掠过' },
+  { value: 'line', label: '底部流光' },
+] as const
 const pasteIntervals = [
   { value: -1, label: '关闭' }, { value: 0, label: '不限时间' },
   ...[5, 10, 30, 60].map(value => ({ value, label: `${value} 秒内` })),
@@ -165,6 +179,30 @@ function captureShortcut(event: KeyboardEvent) {
         </button>
       </div>
       <div class="settings-card appearance-card">
+        <div class="setting-row">
+          <div class="setting-copy"><span>主题颜色</span></div>
+          <div class="color-scheme-options" role="group" aria-label="主题颜色">
+            <button v-for="scheme in themeColors" :key="scheme.value" class="color-scheme-choice" :class="{ active: (settings.themeColor || 'ocean') === scheme.value }" :aria-pressed="(settings.themeColor || 'ocean') === scheme.value" :aria-label="scheme.label" :disabled="busy" @click="emit('change', { themeColor: scheme.value })">
+              <span class="color-scheme-swatch" :style="{ background: scheme.swatch }" aria-hidden="true" />
+              <Check v-if="(settings.themeColor || 'ocean') === scheme.value" :size="12" :stroke-width="2.6" class="color-scheme-check" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <div class="setting-copy"><span>标题栏光线</span><p>搜索框聚焦时，显示标题栏与内容之间的光线。默认开启。</p></div>
+          <button class="switch" :class="{ checked: settings.topbarAccentLine !== false }" :disabled="busy" role="switch" :aria-checked="settings.topbarAccentLine !== false" aria-label="标题栏光线" @click="emit('change', { topbarAccentLine: settings.topbarAccentLine === false })"><span /></button>
+        </div>
+        <div class="setting-row">
+          <div class="setting-copy"><span>搜索栏图标</span><p>显示搜索面板搜索栏左侧的搜索图标。默认开启。</p></div>
+          <button class="switch" :class="{ checked: settings.showSearchIcon !== false }" :disabled="busy" role="switch" :aria-checked="settings.showSearchIcon !== false" aria-label="搜索栏图标" @click="emit('change', { showSearchIcon: settings.showSearchIcon === false })"><span /></button>
+        </div>
+        <div class="setting-row">
+          <div class="setting-copy"><label for="plugin-loading-animation">插件加载动画</label><p>右侧图标的加载效果，默认使用细环追光。</p></div>
+          <div class="loading-animation-control">
+            <PluginStatusIcon :loading="true" :animation="settings.pluginLoadingAnimation || 'orbit'" aria-hidden="true"><BrandMark /></PluginStatusIcon>
+            <SettingSelect id="plugin-loading-animation" label="插件加载动画" :model-value="settings.pluginLoadingAnimation || 'orbit'" :options="loadingAnimations" :disabled="busy" @update:model-value="value => emit('change', { pluginLoadingAnimation: value })" />
+          </div>
+        </div>
         <div class="setting-row transparency-row">
           <div class="setting-copy"><label for="acrylic-transparency">{{ isMac ? '背景通透度' : '亚克力背景透明度' }}</label><p>{{ vibrancyAvailable ? '使用 macOS 原生磨砂背景，数值越高，底色越淡。系统“降低透明度”设置会限制此效果。' : acrylicAvailable ? '数值越高，背景越通透。' : '当前系统使用纯色背景，暂不支持透明度调整。' }}</p></div>
           <div class="transparency-control">
@@ -228,6 +266,7 @@ function captureShortcut(event: KeyboardEvent) {
 </template>
 
 <style scoped>
+.loading-animation-control { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .permission-row { flex-direction: column; align-items: stretch; gap: 8px; }
 .permission-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 12px; }
 .permission-actions > button { flex: 0 0 auto; white-space: nowrap; }

@@ -55,6 +55,7 @@ struct MenuStyle {
     background: HBRUSH,
     width: u32,
     dark: bool,
+    theme_color: String,
 }
 
 impl MenuStyle {
@@ -63,10 +64,41 @@ impl MenuStyle {
     }
 
     fn background_color(&self) -> COLORREF {
-        if self.dark {
-            COLORREF(0x202020)
-        } else {
-            COLORREF(0xfafafa)
+        match (self.dark, self.theme_color.as_str()) {
+            (true, "neutral") => COLORREF(0x202020),
+            (true, "emerald") => COLORREF(0x221e16),
+            (true, "amber") => COLORREF(0x161a1f),
+            (true, _) => COLORREF(0x2b1c15),
+            (false, "neutral") => COLORREF(0xfafafa),
+            (false, "emerald") => COLORREF(0xf6f7f3),
+            (false, "amber") => COLORREF(0xf0f5f8),
+            (false, _) => COLORREF(0xfcf7f4),
+        }
+    }
+
+    fn separator_color(&self) -> COLORREF {
+        match (self.dark, self.theme_color.as_str()) {
+            (true, "neutral") => COLORREF(0x505050),
+            (true, "emerald") => COLORREF(0x383c2a),
+            (true, "amber") => COLORREF(0x2b333d),
+            (true, _) => COLORREF(0x4a3426),
+            (false, "neutral") => COLORREF(0xdedede),
+            (false, "emerald") => COLORREF(0xdee2d3),
+            (false, "amber") => COLORREF(0xd4dfe8),
+            (false, _) => COLORREF(0xf2e2d7),
+        }
+    }
+
+    fn selected_color(&self) -> COLORREF {
+        match (self.dark, self.theme_color.as_str()) {
+            (true, "neutral") => COLORREF(0x353535),
+            (true, "emerald") => COLORREF(0x343b1e),
+            (true, "amber") => COLORREF(0x213142),
+            (true, _) => COLORREF(0x523220),
+            (false, "neutral") => COLORREF(0xeaeaea),
+            (false, "emerald") => COLORREF(0xebf0dd),
+            (false, "amber") => COLORREF(0xdcebf7),
+            (false, _) => COLORREF(0xfaeadf),
         }
     }
 
@@ -83,15 +115,15 @@ impl MenuStyle {
             )?;
         }
         self.dpi = x.max(96);
-        let theme = self
-            .app
-            .state::<AppState>()
-            .store
-            .lock()
-            .unwrap()
-            .settings
-            .theme
-            .clone();
+        let (theme, theme_color) = {
+            let state = self.app.state::<AppState>();
+            let store = state.store.lock().unwrap();
+            (
+                store.settings.theme.clone(),
+                store.settings.theme_color.clone(),
+            )
+        };
+        self.theme_color = theme_color;
         self.dark = match theme.as_str() {
             "light" => false,
             "dark" => true,
@@ -197,15 +229,7 @@ impl MenuStyle {
                 let mut line = item.rcItem;
                 line.top += (line.bottom - line.top) / 2;
                 line.bottom = line.top + 1;
-                fill(
-                    item.hDC,
-                    &line,
-                    if self.dark {
-                        COLORREF(0x505050)
-                    } else {
-                        COLORREF(0xdedede)
-                    },
-                );
+                fill(item.hDC, &line, self.separator_color());
             } else {
                 let disabled = item.itemState.0 & (ODS_DISABLED.0 | ODS_GRAYED.0) != 0;
                 let selected = item.itemState.0 & ODS_SELECTED.0 != 0 && !disabled;
@@ -217,15 +241,7 @@ impl MenuStyle {
                     rect.bottom -= self.px(GROUP_PADDING);
                 }
                 if selected {
-                    fill(
-                        item.hDC,
-                        &rect,
-                        if self.dark {
-                            COLORREF(0x353535)
-                        } else {
-                            COLORREF(0xeaeaea)
-                        },
-                    );
+                    fill(item.hDC, &rect, self.selected_color());
                 }
                 rect.left += self.px(SIDE_PADDING);
                 rect.right -= self.px(SIDE_PADDING);
@@ -234,11 +250,11 @@ impl MenuStyle {
                 SetTextColor(
                     item.hDC,
                     if disabled {
-                        COLORREF(0x999999)
+                        COLORREF(0xa88b78)
                     } else if self.dark {
-                        COLORREF(0xf5f5f5)
+                        COLORREF(0xfcf3ed)
                     } else {
-                        COLORREF(0x202020)
+                        COLORREF(0x3b2518)
                     },
                 );
                 DrawTextW(
@@ -256,9 +272,9 @@ impl MenuStyle {
 
 fn border_color(dark: bool) -> COLORREF {
     if dark {
-        COLORREF(0x383838)
+        COLORREF(0x4d3528)
     } else {
-        COLORREF(0xe2e2e2)
+        COLORREF(0xf0dccf)
     }
 }
 
@@ -433,6 +449,7 @@ pub fn prepare(
             background: HBRUSH::default(),
             width: 112,
             dark: true,
+            theme_color: "ocean".into(),
         });
         unsafe {
             for index in 0..GetMenuItemCount(Some(menu)) {

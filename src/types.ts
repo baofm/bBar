@@ -1,11 +1,17 @@
 import type { PanelSettings } from './superPanelTypes'
 
 export type Theme = 'dark' | 'light' | 'system'
+export type ThemeColor = 'ocean' | 'neutral' | 'emerald' | 'amber'
+export type PluginLoadingAnimation = 'orbit' | 'pulse' | 'sweep' | 'line'
 
 export interface Settings {
   sharePluginBrowser: boolean
   nodePath: string | null
   theme: Theme
+  themeColor: ThemeColor
+  topbarAccentLine: boolean
+  showSearchIcon: boolean
+  pluginLoadingAnimation: PluginLoadingAnimation
   acrylicTransparency: number | null
   macosTransparency: number | null
   shortcut: string
@@ -249,6 +255,7 @@ export interface SessionView {
   runtime: PluginRuntimeState
   subInput: string
   theme: string
+  themeColor: ThemeColor
   development: boolean
   acceptsFiles: boolean
   visible: boolean

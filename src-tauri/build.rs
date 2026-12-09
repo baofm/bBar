@@ -1,4 +1,6 @@
 fn main() {
+    // Recompile the executable's Windows resource when only its icon changes.
+    println!("cargo:rerun-if-changed=icons/icon.ico");
     embed_settings();
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[

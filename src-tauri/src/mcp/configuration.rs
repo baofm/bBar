@@ -147,8 +147,7 @@ fn home_dir() -> storage::Result<PathBuf> {
     let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"));
     #[cfg(not(windows))]
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
-    home.map(PathBuf::from)
-        .ok_or("无法定位用户配置目录".into())
+    home.map(PathBuf::from).ok_or("无法定位用户配置目录".into())
 }
 
 fn app_config_dir(home: &Path) -> PathBuf {
@@ -502,9 +501,8 @@ fn render_json_config(
 
 fn render_codex_toml(original: Option<&[u8]>, port: u16, secret: &str) -> storage::Result<Vec<u8>> {
     let text = match original {
-        Some(bytes) => {
-            std::str::from_utf8(bytes).map_err(|e| format!("客户端配置不是有效UTF-8，未修改：{e}"))?
-        }
+        Some(bytes) => std::str::from_utf8(bytes)
+            .map_err(|e| format!("客户端配置不是有效UTF-8，未修改：{e}"))?,
         None => "",
     };
     let mut doc: toml_edit::DocumentMut = text
@@ -531,7 +529,10 @@ fn render_codex_toml(original: Option<&[u8]>, port: u16, secret: &str) -> storag
         entry_inline.insert("url", format!("http://127.0.0.1:{port}/mcp").into());
         let mut headers_inline = toml_edit::InlineTable::new();
         headers_inline.insert("Authorization", format!("Bearer {secret}").into());
-        entry_inline.insert("http_headers", toml_edit::Value::InlineTable(headers_inline));
+        entry_inline.insert(
+            "http_headers",
+            toml_edit::Value::InlineTable(headers_inline),
+        );
         inline.insert("bbar", toml_edit::Value::InlineTable(entry_inline));
     } else {
         return Err("mcp_servers 应为表，未修改".into());
@@ -544,7 +545,11 @@ fn render_codex_toml(original: Option<&[u8]>, port: u16, secret: &str) -> storag
     Ok(rendered.into_bytes())
 }
 
-fn write_client_spec(spec: &ClientSpec, port: u16, secret: &str) -> storage::Result<Option<PathBuf>> {
+fn write_client_spec(
+    spec: &ClientSpec,
+    port: u16,
+    secret: &str,
+) -> storage::Result<Option<PathBuf>> {
     if !spec.detected() {
         return Err(format!(
             "未检测到 {} 的配置目录，请先安装或启动一次该客户端",
@@ -655,12 +660,14 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(std::fs::read(&backup).unwrap(), original);
-        assert!(backup
-            .file_name()
-            .unwrap()
-            .to_str()
-            .unwrap()
-            .starts_with(".claude.json.bbar-backup-"));
+        assert!(
+            backup
+                .file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with(".claude.json.bbar-backup-")
+        );
         assert!(claude.configured());
         let value: Value = serde_json::from_slice(&std::fs::read(&claude.path).unwrap()).unwrap();
         assert_eq!(value["theme"], "dark");
@@ -723,7 +730,10 @@ mod tests {
         write_client_spec(vscode, 53335, "sec").unwrap();
         let value: Value = serde_json::from_slice(&std::fs::read(&vscode.path).unwrap()).unwrap();
         assert_eq!(value["servers"]["bbar"]["type"], "http");
-        assert_eq!(value["servers"]["bbar"]["url"], "http://127.0.0.1:53335/mcp");
+        assert_eq!(
+            value["servers"]["bbar"]["url"],
+            "http://127.0.0.1:53335/mcp"
+        );
         assert!(vscode.configured());
 
         // Windsurf uses "serverUrl"
@@ -731,14 +741,20 @@ mod tests {
         std::fs::create_dir_all(&windsurf.detect_dir).unwrap();
         write_client_spec(windsurf, 53335, "sec").unwrap();
         let value: Value = serde_json::from_slice(&std::fs::read(&windsurf.path).unwrap()).unwrap();
-        assert_eq!(value["mcpServers"]["bbar"]["serverUrl"], "http://127.0.0.1:53335/mcp");
+        assert_eq!(
+            value["mcpServers"]["bbar"]["serverUrl"],
+            "http://127.0.0.1:53335/mcp"
+        );
 
         // Gemini CLI uses "httpUrl"
         let gemini = find_spec(&specs, "gemini-cli");
         std::fs::create_dir_all(&gemini.detect_dir).unwrap();
         write_client_spec(gemini, 53335, "sec").unwrap();
         let value: Value = serde_json::from_slice(&std::fs::read(&gemini.path).unwrap()).unwrap();
-        assert_eq!(value["mcpServers"]["bbar"]["httpUrl"], "http://127.0.0.1:53335/mcp");
+        assert_eq!(
+            value["mcpServers"]["bbar"]["httpUrl"],
+            "http://127.0.0.1:53335/mcp"
+        );
 
         // OpenCode uses "mcp" with "type": "remote" and "enabled": true
         let opencode = find_spec(&specs, "opencode");
@@ -765,7 +781,8 @@ mod tests {
         let specs = client_specs_for(home, &home.join("appdata"), &codex_home);
         let codex = find_spec(&specs, "codex");
         std::fs::create_dir_all(&codex_home).unwrap();
-        let original = b"# user comment\nmodel = \"gpt-5\"\n\n[mcp_servers.other]\ncommand = \"npx\"\n";
+        let original =
+            b"# user comment\nmodel = \"gpt-5\"\n\n[mcp_servers.other]\ncommand = \"npx\"\n";
         std::fs::write(&codex.path, original).unwrap();
         assert!(codex.detected());
         assert!(!codex.configured());

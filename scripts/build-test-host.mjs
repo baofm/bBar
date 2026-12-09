@@ -31,6 +31,9 @@ try {
     sha256:createHash('sha256').update(await readFile(executable)).digest('hex'),
     builtAt:new Date().toISOString(),
   },null,2) + '\n')
+  if (process.platform === 'win32') {
+    await run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', resolve('scripts/refresh-executable-icon.ps1'), '-Executable', executable], { logPath: join(output, 'icon-refresh.log') })
+  }
   console.log(`验收宿主：${executable}`)
 } catch (error) {
   console.error(error.message)

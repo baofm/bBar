@@ -750,8 +750,7 @@ mod tests {
 
     fn version_record(root: &Path, version: &str) -> PluginRecord {
         let mut manifest: crate::models::Manifest =
-            serde_json::from_str(include_str!("../../tests/fixtures/ui-probe/bbar.json"))
-                .unwrap();
+            serde_json::from_str(include_str!("../../tests/fixtures/ui-probe/bbar.json")).unwrap();
         manifest.version = version.into();
         PluginRecord {
             preferences: Default::default(),
@@ -1013,8 +1012,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("old.db");
         let manifest: crate::models::Manifest =
-            serde_json::from_str(include_str!("../../tests/fixtures/ui-probe/bbar.json"))
-                .unwrap();
+            serde_json::from_str(include_str!("../../tests/fixtures/ui-probe/bbar.json")).unwrap();
         let old = Connection::open(&path).unwrap();
         old.execute_batch("CREATE TABLE plugins (id TEXT PRIMARY KEY, manifest TEXT NOT NULL, root TEXT NOT NULL, enabled INTEGER NOT NULL, source_type TEXT NOT NULL);").unwrap();
         old.execute(

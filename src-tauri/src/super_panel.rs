@@ -231,6 +231,7 @@ pub struct PanelView {
     window: Option<window_actions::Source>,
     notice: Option<String>,
     theme: String,
+    theme_color: String,
 }
 
 fn trusted(webview: &Webview) -> Result<()> {
@@ -550,6 +551,7 @@ fn view(app: &AppHandle) -> Result<PanelView> {
         window: session.window,
         notice: session.notice,
         theme: snapshot.settings.theme,
+        theme_color: snapshot.settings.theme_color,
     })
 }
 

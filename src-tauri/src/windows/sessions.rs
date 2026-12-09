@@ -98,6 +98,7 @@ pub struct SessionView {
     pub runtime: runtime::PluginRuntimeState,
     pub sub_input: String,
     pub theme: String,
+    pub theme_color: String,
     pub development: bool,
     pub accepts_files: bool,
     pub visible: bool,
@@ -847,7 +848,13 @@ fn view(app: &AppHandle, token: &str) -> Result<SessionView> {
     let window = app
         .get_window(&active.window_label)
         .ok_or("插件窗口已关闭")?;
-    let theme = state.store.lock().unwrap().settings.theme.clone();
+    let (theme, theme_color) = {
+        let store = state.store.lock().unwrap();
+        (
+            store.settings.theme.clone(),
+            store.settings.theme_color.clone(),
+        )
+    };
     Ok(SessionView {
         instruction_label: active
             .instance
@@ -874,6 +881,7 @@ fn view(app: &AppHandle, token: &str) -> Result<SessionView> {
         icon: active.icon,
         sub_input: active.sub_input,
         theme,
+        theme_color,
         development: active.development,
         accepts_files: active
             .permissions
@@ -1714,12 +1722,6 @@ pub fn on_window_event(window: &Window, event: &tauri::WindowEvent) {
                 .lock()
                 .unwrap()
                 .remove(label);
-        }
-        #[cfg(windows)]
-        tauri::WindowEvent::ThemeChanged(_) if label.starts_with("detached-") => {
-            if let Err(error) = super::appearance::redraw_after_theme_change(window) {
-                crate::host_error!("更新独立插件窗口外观失败（{label}）：{error}");
-            }
         }
         tauri::WindowEvent::CloseRequested { api, .. } => {
             api.prevent_close();

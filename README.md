@@ -8,7 +8,8 @@
 
 用快捷键搜索应用、系统入口和插件工具；把常用操作留在一处，用键盘快速完成。
 
-[![License](https://img.shields.io/badge/License-Apache--2.0-blue)](LICENSE)
+[![最新版本](https://img.shields.io/badge/版本-v0.2.7-238636)](https://github.com/baofm/bBar/releases/latest)
+[![License](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
 ![平台](https://img.shields.io/badge/平台-Windows%2011%20x64-0078D4)
 ![技术栈](https://img.shields.io/badge/Tauri-2-orange)
 
@@ -22,12 +23,12 @@
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/assets/search-bar/home.png" alt="bBar 搜索启动器界面" width="100%"></td>
-    <td width="50%"><img src="docs/assets/launcher-alpha53/installed-settings.png" alt="bBar 设置界面" width="100%"></td>
+    <td width="50%"><img src="docs/assets/readme/home.png" alt="bBar 搜索启动器界面" width="100%"></td>
+    <td width="50%"><img src="docs/assets/readme/settings.png" alt="bBar 设置界面" width="100%"></td>
   </tr>
   <tr>
     <td align="center">搜索与应用启动</td>
-    <td align="center">主题、快捷键与唤起设置</td>
+    <td align="center">外观主题与窗口设置</td>
   </tr>
 </table>
 
@@ -137,5 +138,5 @@ macOS 使用 Xcode Command Line Tools 和相同的 Node/pnpm/Rust 工具链，�
 
 ## 开源协议与安全
 
-- 本项目基于 [Apache License 2.0](LICENSE) 开源；第三方依赖与 `vendor/` 本地修补说明见 [NOTICE](NOTICE)。
+- 本项目基于 [MIT License](LICENSE) 开源；第三方依赖与 `vendor/` 本地修补说明见 [NOTICE](NOTICE)。
 - 参与贡献请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)；安全漏洞报告方式见 [SECURITY.md](SECURITY.md)。

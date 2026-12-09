@@ -9,7 +9,7 @@ import CommandIcon from './components/CommandIcon.vue'
 import PluginRuntimePanel from './components/PluginRuntimePanel.vue'
 import type { PluginRuntimeState, PluginSession, SessionView } from './types'
 import { isSubInputKey, subInputKey } from './subInputKeys'
-import { applyTheme } from './appearance'
+import { applyTheme, applyThemeColor } from './appearance'
 
 const page = ref<SessionView>()
 const input = ref('')
@@ -31,6 +31,7 @@ function message(value: unknown) { return typeof value === 'string' ? value : va
 function theme() {
   const preference = page.value?.theme || 'system'
   applyTheme(preference)
+  applyThemeColor(page.value?.themeColor)
 }
 async function refreshMaximized() {
   const value = await currentWindow.isMaximized()
@@ -125,6 +126,7 @@ onMounted(async () => {
   const listeners = await Promise.all([
     currentWindow.onResized(() => { void refreshMaximized() }),
     listen('session-changed', () => { void refresh() }),
+    listen<string>('theme-color-changed', event => applyThemeColor(event.payload)),
     listen<PluginSession>('plugin-replaced', () => { void refresh() }),
     listen<PluginRuntimeState>('plugin-runtime', event => {
       if (page.value?.session.token === event.payload.token) page.value.runtime = event.payload
@@ -160,7 +162,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="app-shell detached-shell" :class="{ 'toolbar-hidden': page?.toolbarVisible === false }">
+  <div class="app-shell detached-shell" :class="{ 'toolbar-hidden': page?.toolbarVisible === false, 'settings-open': page?.session.id === 'bbar.settings' && page.runtime.state === 'ready' && !diagnostics }">
     <header v-if="page?.toolbarVisible !== false" class="topbar" @mousedown="dragWindow" @dblclick="toggleMaximized">
       <div class="detached-identity">
         <CommandIcon class="detached-plugin-icon" kind="plugin" :icon="page?.icon" />

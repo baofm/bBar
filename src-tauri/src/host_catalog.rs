@@ -102,6 +102,9 @@ pub fn launch_path(state: &AppState, id: &str) -> Option<PathBuf> {
 }
 
 pub fn validate_settings(settings: &Settings) -> Result<()> {
+    if !["orbit", "pulse", "sweep", "line"].contains(&settings.plugin_loading_animation.as_str()) {
+        return Err("插件加载动画无效".into());
+    }
     if settings.macos_transparency.is_some_and(|value| value > 100) {
         return Err("macOS 背景通透度应在 0% 到 100% 之间".into());
     }

@@ -1,4 +1,4 @@
-import type { CommandItem, Theme } from './types'
+import type { CommandItem, Theme, ThemeColor } from './types'
 
 export type PanelTrigger = 'middle-click' | 'middle-hold' | 'right-hold' | 'back-click' | 'back-hold' | 'forward-click' | 'forward-hold'
 
@@ -31,6 +31,7 @@ export interface PanelView {
   window: { title: string; icon: string | null; directory: string | null } | null
   notice: string | null
   theme: Theme
+  themeColor: ThemeColor
 }
 
 export type PanelAction = 'close' | 'search' | 'manage' | 'settings' | 'block'

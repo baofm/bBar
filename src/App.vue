@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { acceptPlatform, isMac } from './platform'
 import { isSubInputKey, subInputKey } from './subInputKeys'
-import { applyAcrylicTransparency, applyMacosTransparency, applyTheme } from './appearance'
+import { applyAcrylicTransparency, applyMacosTransparency, applyTheme, applyThemeColor, applyTopbarAccentLine } from './appearance'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
@@ -17,6 +17,7 @@ import CommandTile from './components/CommandTile.vue'
 import CommandContextMenu from './components/CommandContextMenu.vue'
 import TitleHighlight from './components/TitleHighlight.vue'
 import PluginRuntimePanel from './components/PluginRuntimePanel.vue'
+import PluginStatusIcon from './components/PluginStatusIcon.vue'
 import { matchesShortcut, formatShortcut } from './shortcutKeys'
 import type {
   CommandItem, CommandMenuClose, CommandMenuItem, CommandMenuSource, ExecuteResult, PluginDetailsTab, PluginRuntimeState, PluginSession,
@@ -622,6 +623,12 @@ watch([windowHeight, view, () => !!pendingPluginSession.value], ([height, curren
 watch([() => snapshot.value?.settings.theme, systemDark], ([theme]) => {
   if (theme) applyTheme(theme)
 }, { immediate: true })
+watch(() => snapshot.value?.settings.themeColor, color => {
+  if (color) applyThemeColor(color)
+}, { immediate: true })
+watch(() => snapshot.value?.settings.topbarAccentLine, enabled => {
+  if (enabled !== undefined) applyTopbarAccentLine(enabled)
+}, { immediate: true })
 function schedulePluginInput(value: string) {
   pluginInputRevision += 1
   clearTimeout(pluginInputTimeout)
@@ -1147,6 +1154,8 @@ onMounted(async () => {
         listen('catalog-changed', scheduleSnapshotRefresh),
         listen<Record<string, string>>('app-icons-changed', event => updateAppIcons(event.payload)),
         listen<InputSelection>('input-captured', event => { void receiveCapturedInput(event.payload).catch(error => notify(errorText(error), 'error')) }),
+        listen<string>('theme-color-changed', event => applyThemeColor(event.payload)),
+        listen<boolean>('topbar-accent-line-changed', event => applyTopbarAccentLine(event.payload)),
         listen<string>('input-error', event => notify(event.payload, 'error')),
         listen<PluginRuntimeState>('plugin-runtime', event => acceptPluginRuntime(event.payload)),
         listen<{ token: string }>('plugin-closed', event => restoreLauncher(event.payload.token)),
@@ -1202,9 +1211,9 @@ watch(() => snapshot.value?.settings.macosTransparency, value => { if (value !==
 </script>
 
 <template>
-  <div class="app-shell" :class="{ 'plugin-open': view === 'plugin', 'path-context': view === 'home' && contextPath, 'text-context': view === 'home' && contextText !== null, 'image-context': view === 'home' && imageInput, 'command-executing': busy?.startsWith('execute:') || busy === 'command-menu' || busy === 'pin' }">
+  <div class="app-shell" :class="{ 'plugin-open': view === 'plugin', 'settings-open': view === 'plugin' && pluginSession?.id === 'bbar.settings' && pluginRuntime?.state === 'ready', 'path-context': view === 'home' && contextPath, 'text-context': view === 'home' && contextText !== null, 'image-context': view === 'home' && imageInput, 'command-executing': busy?.startsWith('execute:') || busy === 'command-menu' || busy === 'pin' }">
     <header ref="topbar" class="topbar" :tabindex="view === 'plugin' && !inputVisible ? -1 : undefined" @mousedown="startDrag">
-      <Search v-if="view === 'home' && !contextPath && !inputSelection && contextText === null" class="search-symbol" :size="23" :stroke-width="1.6" />
+      <Search v-if="view === 'home' && snapshot?.settings.showSearchIcon !== false && !contextPath && !inputSelection && contextText === null" class="search-symbol" :size="23" :stroke-width="1.6" />
       <button v-if="view === 'home' && imageInput" class="image-input-thumbnail" :title="imageInput.image ? `${imageInput.image.width} × ${imageInput.image.height}` : '图片附件'" aria-label="图片附件，点击筛选结果" @click="focusSearch">
         <img v-if="imageInput.image" :src="imageInput.image.thumbnail" alt="已粘贴的图片" draggable="false" />
         <Image v-else :size="23" aria-label="图片附件" />
@@ -1250,10 +1259,10 @@ watch(() => snapshot.value?.settings.macosTransparency, value => { if (value !==
         </template>
         <span v-if="view === 'plugin' && activePlugin" class="header-divider" />
         <button class="brand-button" :title="view === 'plugin' ? `${pluginSession?.name} · 设置` : 'bBar · 设置'" aria-label="打开 bBar 设置" :disabled="!snapshot || (!!busy && busy !== 'settings') || capturingInput" @click="navigate('settings')">
-          <span v-if="view === 'plugin'" class="plugin-status-icon" :class="{ 'is-loading': pluginRuntime?.state === 'loading' }" :aria-busy="pluginRuntime?.state === 'loading'">
+          <PluginStatusIcon v-if="view === 'plugin'" :loading="pluginRuntime?.state === 'loading'" :animation="snapshot?.settings.pluginLoadingAnimation">
             <CommandIcon kind="plugin" :icon="pluginState?.icon ?? activePlugin?.icon" />
             <span v-if="pluginRuntime?.state === 'loading'" class="sr-only" role="status">{{ pluginSession?.name }}正在加载</span>
-          </span>
+          </PluginStatusIcon>
           <BrandMark v-else />
         </button>
       </div>

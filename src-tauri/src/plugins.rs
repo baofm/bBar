@@ -494,8 +494,7 @@ mod tests {
         .unwrap();
         let mut store = crate::storage::Store::open(&data.join("bbar.db")).unwrap();
         let mut manifest: Manifest =
-            serde_json::from_str(include_str!("../../tests/fixtures/ui-probe/bbar.json"))
-                .unwrap();
+            serde_json::from_str(include_str!("../../tests/fixtures/ui-probe/bbar.json")).unwrap();
         manifest.icon = None;
         for index in 0..20 {
             manifest.id = format!("test.plugin-{index}");

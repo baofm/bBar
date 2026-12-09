@@ -1,8 +1,8 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { shallowRef } from 'vue'
-import type { Theme } from './types'
+import type { Theme, ThemeColor } from './types'
 
-export type WindowAppearance = { material: 'acrylic' | 'vibrancy' | 'solid'; theme: Theme; acrylicTransparency: number | null; macosTransparency: number | null }
+export type WindowAppearance = { material: 'acrylic' | 'vibrancy' | 'solid'; theme: Theme; themeColor: ThemeColor; topbarAccentLine: boolean; acrylicTransparency: number | null; macosTransparency: number | null }
 export const resolvedTheme = shallowRef('dark')
 
 export function applyTheme(theme: string) {
@@ -10,6 +10,16 @@ export function applyTheme(theme: string) {
     ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
     : theme
   document.documentElement.dataset.theme = resolvedTheme.value
+}
+
+export function applyThemeColor(color: string | null | undefined) {
+  if (!color || color === 'ocean') delete document.documentElement.dataset.themeColor
+  else document.documentElement.dataset.themeColor = color
+}
+
+export function applyTopbarAccentLine(enabled: boolean | null | undefined) {
+  if (enabled === false) document.documentElement.dataset.topbarAccentLine = 'off'
+  else delete document.documentElement.dataset.topbarAccentLine
 }
 
 export function applyAcrylicTransparency(value: number | null) {
@@ -25,6 +35,8 @@ export function applyMacosTransparency(value: number | null) {
 export function applyWindowAppearance(appearance: WindowAppearance) {
   document.documentElement.dataset.material = appearance.material
   applyTheme(appearance.theme)
+  applyThemeColor(appearance.themeColor)
+  applyTopbarAccentLine(appearance.topbarAccentLine)
   applyAcrylicTransparency(appearance.acrylicTransparency)
   applyMacosTransparency(appearance.macosTransparency)
 }

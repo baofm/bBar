@@ -96,6 +96,9 @@ pub fn validate_settings(settings: &Settings) -> Result<()> {
     if !["dark", "light", "system"].contains(&settings.theme.as_str()) {
         return Err("备份中的主题无效".into());
     }
+    if !["ocean", "neutral", "emerald", "amber"].contains(&settings.theme_color.as_str()) {
+        return Err("备份中的主题配色无效".into());
+    }
     if settings.shortcut.len() > 100
         || !settings.shortcut.contains('+')
         || settings

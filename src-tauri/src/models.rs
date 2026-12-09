@@ -7,6 +7,10 @@ pub struct Settings {
     pub share_plugin_browser: bool,
     pub node_path: Option<String>,
     pub theme: String,
+    pub theme_color: String,
+    pub topbar_accent_line: bool,
+    pub show_search_icon: bool,
+    pub plugin_loading_animation: String,
     // None preserves each theme's original acrylic tint.
     pub acrylic_transparency: Option<u8>,
     // Independent of Windows acrylic, including when restoring cross-platform backups.
@@ -35,6 +39,10 @@ impl Default for Settings {
             share_plugin_browser: false,
             node_path: None,
             theme: "dark".into(),
+            theme_color: "ocean".into(),
+            topbar_accent_line: true,
+            show_search_icon: true,
+            plugin_loading_animation: "orbit".into(),
             acrylic_transparency: None,
             macos_transparency: None,
             shortcut: "Alt+Shift+Space".into(),

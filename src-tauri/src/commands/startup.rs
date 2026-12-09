@@ -358,6 +358,7 @@ pub fn run() {
             }
         })
         .on_window_event(|window, event| {
+            windows::appearance::on_window_event(window, event);
             crate::shortcut_recording::on_window_event(window, event);
             if crate::wake::on_window_event(window, event) {
                 return;

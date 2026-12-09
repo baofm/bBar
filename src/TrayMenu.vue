@@ -79,13 +79,13 @@ onBeforeUnmount(() => unlisten?.())
 <style scoped>
 .tray-menu { width: 100%; height: 100%; padding: 8px 0; overflow: hidden; border-radius: 10px; background: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--line); outline: none; }
 .tray-menu:not(.ball-menu) { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 55%, transparent); }
-.tray-menu button, .menu-version { display: flex; align-items: center; justify-content: flex-start; width: 100%; height: 28px; margin: 0; padding: 0 20px; border-radius: 0; text-align: left; font-size: 13px; line-height: 20px; outline: none; }
+.tray-menu button, .menu-version { display: flex; align-items: center; justify-content: flex-start; width: calc(100% - 10px); height: 28px; margin: 0 5px; padding: 0 15px; border-radius: 6px; text-align: left; font-size: 13px; line-height: 20px; outline: none; }
 .menu-version { color: var(--subtle); cursor: default; white-space: nowrap; }
-.tray-menu button.selected { background: var(--surface-selected); }
+.tray-menu button.selected { background: var(--surface-selected); color: var(--text); box-shadow: inset 0 0 0 1px var(--selection-line); }
 .tray-menu button:disabled { opacity: 1; }
 .ball-menu { padding: 12px 0; }
 .ball-menu button { justify-content: center; height: 28px; padding: 0; }
-.menu-divider { height: 1px; margin: 8px 0; background: var(--line); }
+.menu-divider { height: 1px; margin: 8px 10px; background: var(--line); }
 .ball-menu .menu-divider { margin-bottom: 9px; }
 :global(:root[data-material='acrylic'] .tray-menu) { background: var(--material-tint); }
 :global(:root[data-material='vibrancy'] .tray-menu) { background: var(--material-tint); }

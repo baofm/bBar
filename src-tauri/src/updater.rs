@@ -402,7 +402,7 @@ async fn response(
             return Err(match response.status().as_u16() {
                 401 => "GitHub 访问令牌无效或已过期，请重新配置".into(),
                 403 => "GitHub 拒绝访问或请求频率超限，请检查令牌的仓库读取权限后重试".into(),
-                404 => "尚无可访问的 Release，或当前私有仓库需要有读取权限的 GitHub 令牌".into(),
+                404 => "尚无可访问的 Release，或仓库需要有读取权限的 GitHub 令牌".into(),
                 code => format!("更新服务返回 HTTP {code}，请稍后重试"),
             });
         }
@@ -759,9 +759,7 @@ async fn install(app: &AppHandle, candidate: Candidate, bytes: Vec<u8>) -> Resul
         {
             rfd::MessageDialog::new()
                 .set_title("bBar 更新未能启动")
-                .set_description(format!(
-                    "{error}\n\nbBar 将重新打开当前版本，请稍后重试。"
-                ))
+                .set_description(format!("{error}\n\nbBar 将重新打开当前版本，请稍后重试。"))
                 .set_level(rfd::MessageLevel::Error)
                 .set_buttons(rfd::MessageButtons::Ok)
                 .show();

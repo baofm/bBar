@@ -270,10 +270,7 @@ impl NativeManager {
         std::fs::create_dir_all(data_root.join("data"))?;
         std::fs::create_dir_all(data_root.join("cache"))?;
         command
-            .env(
-                "BBAR_PLUGIN_DATA_DIR",
-                process_path(data_root.join("data")),
-            )
+            .env("BBAR_PLUGIN_DATA_DIR", process_path(data_root.join("data")))
             .env(
                 "BBAR_PLUGIN_CACHE_DIR",
                 process_path(data_root.join("cache")),

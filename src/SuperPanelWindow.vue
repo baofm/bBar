@@ -6,7 +6,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { ArrowDown, ArrowUp, ArrowUpRight, Ban, ChevronDown, FileText, Image, Info, LoaderCircle, Monitor, PinOff, Plus, Settings2 } from '@lucide/vue'
 import BrandMark from './components/BrandMark.vue'
 import CommandIcon from './components/CommandIcon.vue'
-import { applyTheme } from './appearance'
+import { applyTheme, applyThemeColor } from './appearance'
 import type { CommandItem, ExecuteResult } from './types'
 import type { PanelAction, PanelPinMove, PanelView } from './superPanelTypes'
 
@@ -57,7 +57,12 @@ const menuItems = computed(() => {
 })
 
 function errorText(reason: unknown) { return reason instanceof Error ? reason.message : String(reason) }
-function theme() { if (page.value) applyTheme(page.value.theme) }
+function theme() {
+  if (page.value) {
+    applyTheme(page.value.theme)
+    applyThemeColor(page.value.themeColor)
+  }
+}
 
 async function startDrag(event: MouseEvent) {
   if (event.button !== 0 || (event.target as Element).closest('button')) return
@@ -267,9 +272,12 @@ onMounted(async () => {
   observer = new ResizeObserver(reportHeight)
   if (shell.value) observer.observe(shell.value)
   try {
-    const unlisten = await listen('super-panel-changed', () => { void refresh() })
-    if (disposed) { unlisten(); return }
-    unlisteners.push(unlisten)
+    const listeners = await Promise.all([
+      listen('super-panel-changed', () => { void refresh() }),
+      listen<string>('theme-color-changed', event => applyThemeColor(event.payload)),
+    ])
+    if (disposed) { listeners.forEach(unlisten => unlisten()); return }
+    unlisteners.push(...listeners)
   } catch (reason) { error.value = errorText(reason) }
   if (!disposed) await refresh()
 })
@@ -366,7 +374,8 @@ onBeforeUnmount(() => {
 .panel-content { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 7px 5px 7px 11px; }
 .panel-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; }
 .panel-pin { position: relative; display: flex; flex-direction: column; align-items: center; gap: 7px; min-width: 0; height: 76px; padding: 9px 4px 3px; border-radius: 8px; }
-.panel-pin.selected, .panel-match.selected { background: var(--surface-selected); box-shadow: inset 0 0 0 1px var(--selection-line); }
+.panel-pin.selected { background: var(--surface-selected); box-shadow: inset 0 0 0 1px var(--selection-line); }
+.panel-match.selected { background: var(--surface-selected); box-shadow: inset 2.5px 0 0 var(--accent), inset 0 0 0 1px var(--selection-line); }
 .panel-pin > span:last-of-type { display: -webkit-box; max-width: 100%; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; font-size: 10px; line-height: 14px; }
 .panel-pin :deep(.command-icon) { width: 29px; height: 29px; border-radius: 7px; }
 .panel-pin :deep(.command-icon svg) { width: 21px; height: 21px; }

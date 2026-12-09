@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
 import { resolve, join } from 'node:path'
-import { connect, targets, until, pause } from './lib/webview-test.mjs'
+import { connect, connectSettings, targets, until, pause } from './lib/webview-test.mjs'
 
 const buildDir = resolve(process.env.BBAR_TEST_BUILD_DIR || 'debug-review')
 const build = JSON.parse(await readFile(join(buildDir, 'build.json'), 'utf8'))
@@ -67,25 +67,25 @@ const capture = name => {
   assert.equal(result.status, 0, result.stderr)
 }
 async function open(label = '加载演示', pluginId = manifest.id) {
-  await until(() => main.evaluate('!!document.querySelector(".launcher-body")'), '搜索页')
+  await until(() => main.evaluate('!!document.querySelector(".launcher-body") && !document.querySelector(".brand-button").disabled'), '搜索页')
   await main.evaluate(`(()=>{const i=document.querySelector('.search-field input');i.value=${JSON.stringify(label)};i.dispatchEvent(new Event('input',{bubbles:true}))})()`)
-  await until(() => main.evaluate(`Array.from(document.querySelectorAll('.command-activate')).some(b=>b.textContent.includes(${JSON.stringify(label)})&&!b.disabled&&b.getAttribute('aria-disabled')!=='true')`), '插件命令')
-  await main.evaluate(`Array.from(document.querySelectorAll('.command-activate')).find(b=>b.textContent.includes(${JSON.stringify(label)})).click()`)
+  await until(() => main.evaluate(`(()=>{const button=Array.from(document.querySelectorAll('.command-activate')).find(b=>b.textContent.includes(${JSON.stringify(label)})&&!b.disabled&&b.getAttribute('aria-disabled')!=='true');if(!button)return false;button.click();return true})()`), '插件命令可点击')
   const state = await until(async () => (await main.invoke('get_sessions')).find(p => p.session.id === pluginId && p.lifecycle !== 'background'), '插件会话')
   await until(() => main.evaluate('!!document.querySelector(".plugin-status-icon")'), '插件顶部栏')
   await until(() => main.evaluate(`document.querySelector('.plugin-capsule-feature')?.textContent === ${JSON.stringify(label)}`), '胶囊显示本次打开的指令或旧版功能标题')
   return state.session.token
 }
-async function loading(token) {
+async function loading(token, animation = 'orbit') {
   const page = await connection(await until(async () => (await discover()).find(t => t.url.includes(token.slice(7))), '插件页面'))
   await until(() => page.evaluate('typeof finishOpening === "function"'), '受控初始化')
   await until(() => main.evaluate('innerHeight === 64 && !!document.querySelector(".plugin-status-icon.is-loading")'), '仅顶部栏加载状态')
   assert.equal((await session(token)).runtime.state, 'loading')
   assert.equal(await main.evaluate('!!document.querySelector(".plugin-runtime-panel")'), false)
-  const icon = await main.evaluate(`(()=>{const el=document.querySelector('.plugin-status-icon');const ring=getComputedStyle(el,'::before');return {source:el.querySelector('img')?.src,animation:ring.animationName,borderRadius:getComputedStyle(el).borderRadius,transform:ring.transform}})()`)
-  assert.ok(icon.source.startsWith('data:image/')); assert.equal(icon.borderRadius, '50%'); assert.equal(icon.animation, 'spin')
+  await until(() => main.evaluate(`document.querySelector('.plugin-status-icon')?.dataset.animation === ${JSON.stringify(animation)}`), '加载效果同步')
+  const icon = await main.evaluate(`(()=>{const el=document.querySelector('.plugin-status-icon');const motion=el.querySelector('.plugin-loading-motion');return {source:el.querySelector('img')?.src,animation:getComputedStyle(motion).animationName,width:el.offsetWidth,height:el.offsetHeight,iconTransform:getComputedStyle(el.querySelector('.command-icon')).transform,time:motion.getAnimations()[0].currentTime}})()`)
+  assert.ok(icon.source.startsWith('data:image/')); assert.ok(icon.animation.startsWith(`plugin-${animation}`)); assert.equal(icon.width, 44); assert.equal(icon.height, 44); assert.equal(icon.iconTransform, 'none')
   await pause(120)
-  assert.notEqual(await main.evaluate(`getComputedStyle(document.querySelector('.plugin-status-icon'),'::before').transform`), icon.transform)
+  assert.ok(await main.evaluate(`document.querySelector('.plugin-loading-motion').getAnimations()[0].currentTime`) > icon.time)
   const dimensions = await page.evaluate('opening')
   assert.ok(dimensions.initialHeight >= 136, '隐藏页面初始化时仍有完整内容高度')
   assert.equal(dimensions.preparedHeight, 416, 'setHeight 更新隐藏页面但不提前展开宿主')
@@ -94,13 +94,15 @@ async function loading(token) {
 async function finish(token, page) {
   await page.evaluate('finishOpening()')
   await until(async () => (await session(token)).runtime.state === 'ready', '插件就绪')
-  await until(() => main.evaluate('innerHeight === 480 && !!document.querySelector(".plugin-status-icon:not(.is-loading)")'), '展开且移除彩环')
+  await until(() => main.evaluate('innerHeight === 480 && !!document.querySelector(".plugin-status-icon:not(.is-loading)") && !document.querySelector(".plugin-loading-effect")'), '展开且加载效果淡出')
   await until(() => page.evaluate('opening.enteredHeight === 416'), '插件进入时尺寸正确')
   await until(() => main.evaluate('!document.querySelector(".brand-button").disabled'), '打开操作完成')
 }
 try {
   main = await connection(await until(async () => (await discover()).find(t => t.type === 'page' && !t.url.includes('window=') && !t.url.includes('bbar-plugin.')), '主窗口'))
   await until(() => main.evaluate('!!document.querySelector(".launcher-body")'), '宿主就绪')
+  await main.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] })
+  assert.equal((await main.invoke('get_snapshot')).settings.pluginLoadingAnimation, 'orbit')
   const shown = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', resolve('scripts/window-test-native.ps1'), '-ProcessId', String(host.pid), '-Action', 'show-main', '-FunctionKey', '10'], { windowsHide: true, encoding: 'utf8' })
   assert.equal(shown.status, 0, shown.stderr)
   await main.invoke('set_plugin_runtime_settings', { id: manifest.id, settings: { autoDetach: false, terminateOnExit: false, runAtStartup: false, allowSearchPush: false } })
@@ -116,7 +118,7 @@ try {
   await main.evaluate(`document.documentElement.dataset.theme='dark'`)
   await finish(token, page)
   capture('ready')
-  check('首次打开仅显示顶部栏和彩环，setHeight 不提前展开，就绪后按最终尺寸显示内容')
+  check('旧配置默认细环追光，首次打开仅显示顶部栏加载动画，就绪后淡出并按最终尺寸显示内容')
 
   await main.invoke('session_action', { token, action: 'back' })
   await until(() => main.evaluate('!!document.querySelector(".launcher-body") && innerHeight > 64'), '返回搜索恢复高度')
@@ -161,6 +163,43 @@ try {
     await main.invoke('session_action', { token: legacyToken, action: 'close' })
   }
   check('旧协议插件无需新增字段即可显示功能标题，与插件同名时也显示')
+
+  for (const [animation, label] of [['orbit', '细环追光'], ['pulse', '柔光呼吸'], ['sweep', '高光掠过'], ['line', '底部流光']]) {
+    await main.evaluate('document.querySelector(".brand-button").click()')
+    await until(() => main.evaluate('!!document.querySelector(".settings-open")'), '通用设置打开')
+    const settings = await connectSettings(main, [data, join(process.env.LOCALAPPDATA, build.identifier)])
+    connections.push(settings)
+    await until(() => settings.evaluate('!!document.querySelector("#plugin-loading-animation")'), '加载动画设置项')
+    await settings.evaluate('document.querySelector("#plugin-loading-animation").scrollIntoView({block:"center"});document.querySelector("#plugin-loading-animation").click()')
+    await until(() => settings.evaluate('document.querySelectorAll("#plugin-loading-animation-options [role=option]").length === 4'), '四种动画选项')
+    await settings.evaluate(`document.querySelector('#plugin-loading-animation-options [data-value="${animation}"]').click()`)
+    await until(async () => (await main.invoke('get_snapshot')).settings.pluginLoadingAnimation === animation, '动画偏好自动保存')
+    await until(() => settings.evaluate(`document.querySelector('#plugin-loading-animation').textContent.includes(${JSON.stringify(label)}) && document.querySelector('.loading-animation-control .plugin-status-icon').dataset.animation === ${JSON.stringify(animation)}`), '设置预览立即切换')
+    assert.equal(await settings.evaluate('document.body.scrollWidth > innerWidth'), false)
+    const preview = await settings.send('Page.captureScreenshot', { format: 'png' })
+    await writeFile(join(root, `settings-${animation}.png`), Buffer.from(preview.data, 'base64'))
+    if (animation === 'line') {
+      await assert.rejects(settings.invoke('patch_settings', { change: { pluginLoadingAnimation: 'invalid' } }), /插件加载动画无效/)
+      assert.equal((await main.invoke('get_snapshot')).settings.pluginLoadingAnimation, animation)
+      const persisted = new DatabaseSync(join(data, 'bbar.db'), { readOnly: true })
+      try { assert.equal(JSON.parse(persisted.prepare('SELECT value FROM settings WHERE id=1').get().value).pluginLoadingAnimation, animation) }
+      finally { persisted.close() }
+    }
+    await main.evaluate('document.querySelector("[aria-label=返回搜索]").click()')
+    const effectToken = await open(), effectPage = await loading(effectToken, animation)
+    for (const theme of ['dark', 'light']) {
+      await main.evaluate(`document.documentElement.dataset.theme=${JSON.stringify(theme)};document.documentElement.dataset.themeColor='emerald';document.querySelector('.plugin-loading-motion').getAnimations().forEach(a=>{a.pause();a.currentTime=800})`)
+      capture(`loading-${animation}-${theme}`)
+    }
+    await main.evaluate(`document.documentElement.dataset.theme='dark';delete document.documentElement.dataset.themeColor;document.querySelector('.plugin-loading-motion').getAnimations().forEach(a=>a.play())`)
+    await main.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+    assert.equal(await main.evaluate('getComputedStyle(document.querySelector(".plugin-loading-motion")).animationName'), 'none')
+    assert.equal(await main.evaluate('document.querySelector(".plugin-status-icon").getAttribute("aria-busy")'), 'true')
+    await main.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] })
+    await finish(effectToken, effectPage)
+    await main.invoke('session_action', { token: effectToken, action: 'close' })
+    check(`${label}：设置保存、预览、真实加载、淡出和减少动态效果均正常`)
+  }
 
   await main.invoke('set_plugin_runtime_settings', { id: manifest.id, settings: { autoDetach: true, terminateOnExit: false, runAtStartup: false, allowSearchPush: false } })
   const observerReady = join(root, 'observer.ready'), observerStop = join(root, 'observer.stop'), observerLog = join(root, 'detached-windows.json')

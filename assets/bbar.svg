@@ -1,7 +1,54 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 24 24">
-  <rect width="24" height="24" rx="5.5" fill="#303133"/>
-  <g transform="translate(2 2) scale(.83)" fill="none" stroke="#8fccff" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M7 4v15h5.5a5.5 5.5 0 1 0 0-11H7" stroke-width="3.2"/>
-    <path d="m11 13 1.5 1.5L15 12" stroke-width="1.7"/>
-  </g>
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 1024 1024">
+  <title>bBar</title>
+  <defs>
+    <linearGradient id="bg" x1="120" y1="80" x2="904" y2="944" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#141C2E"/>
+      <stop offset="50%" stop-color="#0B101B"/>
+      <stop offset="100%" stop-color="#060911"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="32%" cy="22%" r="72%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.24"/>
+      <stop offset="48%" stop-color="#6366F1" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#060911" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="coreGlow" cx="54%" cy="58%" r="34%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="512" y1="40" x2="512" y2="984" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#BAE6FD" stop-opacity="0.36"/>
+      <stop offset="50%" stop-color="#60A5FA" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#818CF8" stop-opacity="0.26"/>
+    </linearGradient>
+    <linearGradient id="pillar" x1="284" y1="216" x2="416" y2="808" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="55%" stop-color="#E0F2FE"/>
+      <stop offset="100%" stop-color="#93C5FD"/>
+    </linearGradient>
+    <linearGradient id="loop" x1="360" y1="380" x2="740" y2="790" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="52%" stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#6366F1"/>
+    </linearGradient>
+    <linearGradient id="pillarCastShadow" x1="410" y1="586" x2="466" y2="586" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#050811" stop-opacity="0.56"/>
+      <stop offset="100%" stop-color="#050811" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="coreDot" x1="496" y1="548" x2="572" y2="624" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#BAE6FD"/>
+    </linearGradient>
+    <clipPath id="ringClip">
+      <path fill-rule="evenodd" d="M534 366 A220 220 0 1 0 534 806 A220 220 0 1 0 534 366 Z M534 490 A96 96 0 1 1 534 682 A96 96 0 1 1 534 490 Z"/>
+    </clipPath>
+  </defs>
+  <circle cx="512" cy="512" r="472" fill="url(#bg)"/>
+  <circle cx="512" cy="512" r="472" fill="url(#halo)"/>
+  <circle cx="512" cy="512" r="472" fill="url(#coreGlow)"/>
+  <circle cx="512" cy="512" r="466" fill="none" stroke="url(#rim)" stroke-width="12"/>
+  <circle cx="534" cy="586" r="158" fill="none" stroke="url(#loop)" stroke-width="124"/>
+  <rect x="410" y="366" width="58" height="440" fill="url(#pillarCastShadow)" clip-path="url(#ringClip)"/>
+  <rect x="284" y="216" width="132" height="590" rx="66" fill="url(#pillar)"/>
+  <circle cx="534" cy="586" r="40" fill="url(#coreDot)"/>
 </svg>
