@@ -240,6 +240,17 @@ pub fn open_url(url: &str) -> Result<()> {
             "允许 http/https/mailto/ms-settings/calculator 协议",
         ));
     }
+    if crate::apps::shell_execute_via_explorer(
+        url,
+        None,
+        None,
+        None,
+        windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL.0,
+    )
+    .is_ok()
+    {
+        return Ok(());
+    }
     let wide: Vec<_> = url.encode_utf16().chain(Some(0)).collect();
     let result = unsafe {
         windows::Win32::UI::Shell::ShellExecuteW(

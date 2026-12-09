@@ -251,6 +251,12 @@ fn shell_apps(_known_names: &HashSet<String>) -> Result<Vec<AppEntry>> {
 }
 
 #[cfg(windows)]
+fn normalize_shell_path(path: &Path) -> String {
+    // Shell APIs do not accept the mixed separators accepted by std::fs.
+    path.to_string_lossy().replace('/', "\\")
+}
+
+#[cfg(windows)]
 fn shell_path(path: &Path) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
     // Shell APIs do not accept the mixed separators accepted by std::fs.
@@ -267,13 +273,87 @@ fn shell_path(path: &Path) -> Vec<u16> {
         .collect()
 }
 
+/// Delegate launching a file, shortcut, executable, or URL to `explorer.exe`
+/// via `IShellDispatch2::ShellExecute` so the launched process is parented by
+/// Explorer and does not inherit bBar's process tree or Job Object.
+#[cfg(windows)]
+pub(crate) fn shell_execute_via_explorer(
+    file: &str,
+    arguments: Option<&str>,
+    directory: Option<&str>,
+    verb: Option<&str>,
+    show: i32,
+) -> std::result::Result<(), windows::core::Error> {
+    use windows::{
+        Win32::{
+            System::{
+                Com::{CLSCTX_LOCAL_SERVER, CoCreateInstance, IDispatch, IServiceProvider},
+                Variant::VARIANT,
+            },
+            UI::Shell::{
+                CSIDL_DESKTOP, IShellBrowser, IShellDispatch2, IShellFolderViewDual, IShellWindows,
+                SID_STopLevelBrowser, SVGIO_BACKGROUND, SWC_DESKTOP, SWFO_NEEDDISPATCH,
+                ShellWindows,
+            },
+        },
+        core::{BSTR, Interface},
+    };
+    let _com = ComApartment::new();
+    unsafe {
+        let shell_windows: IShellWindows =
+            CoCreateInstance(&ShellWindows, None, CLSCTX_LOCAL_SERVER)?;
+        let mut hwnd = 0i32;
+        let desktop = shell_windows.FindWindowSW(
+            &VARIANT::from(CSIDL_DESKTOP as i32),
+            &VARIANT::default(),
+            SWC_DESKTOP,
+            &mut hwnd,
+            SWFO_NEEDDISPATCH,
+        )?;
+        let service_provider: IServiceProvider = desktop.cast()?;
+        let browser: IShellBrowser = service_provider.QueryService(&SID_STopLevelBrowser)?;
+        let view = browser.QueryActiveShellView()?;
+        let background: IDispatch = view.GetItemObject(SVGIO_BACKGROUND)?;
+        let folder_view: IShellFolderViewDual = background.cast()?;
+        let dispatch: IShellDispatch2 = folder_view.Application()?.cast()?;
+        let args_variant = arguments.map(VARIANT::from).unwrap_or_default();
+        let dir_variant = directory.map(VARIANT::from).unwrap_or_default();
+        let verb_variant = verb.map(VARIANT::from).unwrap_or_default();
+        dispatch.ShellExecute(
+            &BSTR::from(file),
+            &args_variant,
+            &dir_variant,
+            &verb_variant,
+            &VARIANT::from(show),
+        )
+    }
+}
+
+#[cfg(windows)]
+fn is_shell_or_uri_target(target: &str) -> bool {
+    let Some((scheme, _)) = target.split_once(':') else {
+        return false;
+    };
+    // Exclude drive letters such as `C:\...` (length 1).
+    scheme.len() > 1
+        && scheme
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.'))
+}
+
 #[cfg(windows)]
 pub fn open(path: &Path) -> Result<()> {
-    let _com = ComApartment::new();
     use windows::{
         Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
         core::{PCWSTR, w},
     };
+    let target = normalize_shell_path(path);
+    if (is_shell_or_uri_target(&target) || path.exists())
+        && shell_execute_via_explorer(&target, None, None, Some("open"), SW_SHOWNORMAL.0).is_ok()
+    {
+        return Ok(());
+    }
+    let _com = ComApartment::new();
     let wide = shell_path(path);
     let result = unsafe {
         ShellExecuteW(
@@ -699,6 +779,71 @@ mod tests {
         assert!(
             apps.iter()
                 .any(|entry| entry.command.title == "Windows PowerShell")
+        );
+    }
+
+    #[test]
+    fn detects_shell_and_uri_targets_without_confusing_drive_paths() {
+        assert!(!is_shell_or_uri_target(r"C:\Program Files\App\app.exe"));
+        assert!(!is_shell_or_uri_target(r"\\server\share\app.exe"));
+        assert!(is_shell_or_uri_target(
+            r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"
+        ));
+        assert!(is_shell_or_uri_target("ms-settings:display"));
+        assert!(is_shell_or_uri_target("https://example.com"));
+    }
+
+    #[test]
+    fn explorer_delegated_launch_detaches_from_current_process() {
+        use std::time::{Duration, Instant};
+        use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
+
+        let dir = tempfile::tempdir().unwrap();
+        let output_file = dir.path().join("parent.txt");
+        let output_literal = output_file.to_string_lossy().replace('\'', "''");
+        let script = format!(
+            "$p = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $PID); \
+             $pp = Get-Process -Id $p.ParentProcessId -ErrorAction SilentlyContinue; \
+             Set-Content -LiteralPath '{output_literal}' -Value ($p.ParentProcessId.ToString() + ',' + $pp.ProcessName)"
+        );
+        let args = format!(
+            "-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -Command \"{}\"",
+            script.replace('"', "\\\"")
+        );
+        let powershell = std::env::var_os("SystemRoot")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+            .join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+
+        shell_execute_via_explorer(
+            &powershell.to_string_lossy(),
+            Some(&args),
+            Some(&dir.path().to_string_lossy()),
+            Some("open"),
+            SW_HIDE.0,
+        )
+        .expect("explorer ShellExecute should succeed in an interactive desktop session");
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let content = loop {
+            if let Ok(text) = std::fs::read_to_string(&output_file)
+                && !text.trim().is_empty()
+            {
+                break text;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for explorer-launched process"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        let mut parts = content.trim().splitn(2, ',');
+        let parent_pid: u32 = parts.next().unwrap().parse().unwrap();
+        let parent_name = parts.next().unwrap_or("");
+        assert_ne!(parent_pid, std::process::id());
+        assert!(
+            parent_name.eq_ignore_ascii_case("explorer"),
+            "expected parent process to be explorer, got {parent_name} (pid={parent_pid})"
         );
     }
 }

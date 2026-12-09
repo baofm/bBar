@@ -153,6 +153,33 @@ impl Action {
         if self.console {
             return self.start_console(directory);
         }
+        #[cfg(windows)]
+        {
+            let executable = self.executable.to_string_lossy();
+            let arguments = join_windows_arguments(&self.arguments);
+            if crate::apps::shell_execute_via_explorer(
+                &executable,
+                (!arguments.is_empty()).then_some(arguments.as_str()),
+                Some(directory),
+                Some("open"),
+                windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL.0,
+            )
+            .is_ok()
+            {
+                return Ok(());
+            }
+            use std::os::windows::process::CommandExt;
+            use windows::Win32::System::Threading::CREATE_BREAKAWAY_FROM_JOB;
+            if std::process::Command::new(&self.executable)
+                .args(&self.arguments)
+                .current_dir(directory)
+                .creation_flags(CREATE_BREAKAWAY_FROM_JOB.0)
+                .spawn()
+                .is_ok()
+            {
+                return Ok(());
+            }
+        }
         std::process::Command::new(&self.executable)
             .args(&self.arguments)
             .current_dir(directory)
@@ -168,11 +195,27 @@ impl Action {
             Win32::{
                 Foundation::CloseHandle,
                 System::Threading::{
-                    CREATE_NEW_CONSOLE, CreateProcessW, PROCESS_INFORMATION, STARTUPINFOW,
+                    CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_CONSOLE, CreateProcessW,
+                    PROCESS_INFORMATION, STARTUPINFOW,
                 },
+                UI::WindowsAndMessaging::SW_SHOWNORMAL,
             },
             core::{PCWSTR, PWSTR},
         };
+        // Console arguments are fixed host switches. The user directory is passed only
+        // as the working directory, never interpreted by CMD or PowerShell as a command.
+        let arguments = self.arguments.join(" ");
+        if crate::apps::shell_execute_via_explorer(
+            &self.executable.to_string_lossy(),
+            (!arguments.is_empty()).then_some(arguments.as_str()),
+            Some(directory),
+            Some("open"),
+            SW_SHOWNORMAL.0,
+        )
+        .is_ok()
+        {
+            return Ok(());
+        }
         let executable: Vec<_> = self
             .executable
             .as_os_str()
@@ -180,42 +223,83 @@ impl Action {
             .chain(Some(0))
             .collect();
         let directory: Vec<_> = directory.encode_utf16().chain(Some(0)).collect();
-        // Console arguments are fixed host switches. The user directory is passed only
-        // as lpCurrentDirectory, never interpreted by CMD or PowerShell as a command.
-        let mut line: Vec<_> = format!(
-            "\"{}\" {}",
-            self.executable.display(),
-            self.arguments.join(" ")
-        )
-        .encode_utf16()
-        .chain(Some(0))
-        .collect();
+        let mut line: Vec<_> = format!("\"{}\" {}", self.executable.display(), arguments)
+            .encode_utf16()
+            .chain(Some(0))
+            .collect();
         let startup = STARTUPINFOW {
             cb: std::mem::size_of::<STARTUPINFOW>() as u32,
             ..Default::default()
         };
         let mut process = PROCESS_INFORMATION::default();
-        unsafe {
+        let mut spawn = |flags, cmd_line: &mut Vec<u16>| unsafe {
             // Do not inherit the launcher's redirected/closed standard handles. The
             // new console must provide its own interactive stdin/stdout/stderr.
             CreateProcessW(
                 PCWSTR(executable.as_ptr()),
-                Some(PWSTR(line.as_mut_ptr())),
+                Some(PWSTR(cmd_line.as_mut_ptr())),
                 None,
                 None,
                 false,
-                CREATE_NEW_CONSOLE,
+                flags,
                 None,
                 PCWSTR(directory.as_ptr()),
                 &startup,
                 &mut process,
             )
-            .map_err(|error| format!("{}失败：{error}", self.item.title))?;
+        };
+        let mut fallback_line = line.clone();
+        if spawn(CREATE_NEW_CONSOLE | CREATE_BREAKAWAY_FROM_JOB, &mut line).is_err() {
+            spawn(CREATE_NEW_CONSOLE, &mut fallback_line)
+                .map_err(|error| format!("{}失败：{error}", self.item.title))?;
+        }
+        unsafe {
             let _ = CloseHandle(process.hThread);
             let _ = CloseHandle(process.hProcess);
         }
         Ok(())
     }
+}
+
+#[cfg(windows)]
+fn join_windows_arguments(arguments: &[String]) -> String {
+    arguments
+        .iter()
+        .map(|arg| quote_windows_argument(arg))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[cfg(windows)]
+fn quote_windows_argument(arg: &str) -> String {
+    if !arg.is_empty() && !arg.chars().any(|c| matches!(c, ' ' | '\t' | '"')) {
+        return arg.to_owned();
+    }
+    let mut quoted = String::with_capacity(arg.len() + 2);
+    quoted.push('"');
+    let mut backslashes = 0usize;
+    for ch in arg.chars() {
+        if ch == '\\' {
+            backslashes += 1;
+        } else if ch == '"' {
+            for _ in 0..(backslashes * 2 + 1) {
+                quoted.push('\\');
+            }
+            quoted.push('"');
+            backslashes = 0;
+        } else {
+            for _ in 0..backslashes {
+                quoted.push('\\');
+            }
+            backslashes = 0;
+            quoted.push(ch);
+        }
+    }
+    for _ in 0..(backslashes * 2) {
+        quoted.push('\\');
+    }
+    quoted.push('"');
+    quoted
 }
 
 #[cfg(all(test, windows))]
@@ -243,6 +327,19 @@ mod tests {
         assert_eq!(
             String::from_utf8(output.stdout).unwrap().trim(),
             "bbar-window-action"
+        );
+    }
+
+    #[test]
+    fn quotes_windows_arguments_with_spaces_and_trailing_backslashes() {
+        assert_eq!(quote_windows_argument("/D"), "/D");
+        assert_eq!(
+            quote_windows_argument(r"C:\目录 & 空格\"),
+            r#""C:\目录 & 空格\\""#
+        );
+        assert_eq!(
+            join_windows_arguments(&["--folder".into(), r#"C:\My "Dir""#.into()]),
+            r#"--folder "C:\My \"Dir\"""#
         );
     }
 }
