@@ -20,7 +20,8 @@ withDefaults(defineProps<{ loading: boolean; animation?: PluginLoadingAnimation 
 .plugin-status-icon :deep(.command-icon), .plugin-status-icon :deep(.brand-mark) { width: 36px; height: 36px; }
 .plugin-loading-effect { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; }
 .plugin-loading-motion { position: absolute; inset: 0; border-radius: inherit; }
-.plugin-loading-enter-active, .plugin-loading-leave-active { transition: opacity 180ms ease; }
+.plugin-loading-enter-active { transition: opacity 120ms ease; }
+.plugin-loading-leave-active { transition: opacity 60ms ease-out; }
 .plugin-loading-enter-from, .plugin-loading-leave-to { opacity: 0; }
 
 .plugin-loading-orbit .plugin-loading-motion { padding: 2px; background: conic-gradient(from 0deg, transparent 0deg 250deg, color-mix(in srgb, var(--accent) 18%, transparent) 275deg, var(--accent) 335deg, color-mix(in srgb, var(--accent) 65%, white) 350deg, transparent 355deg); mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0); mask-composite: exclude; animation: plugin-orbit 1.2s linear infinite; }

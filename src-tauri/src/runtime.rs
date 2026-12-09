@@ -175,10 +175,10 @@ pub fn ready(app: &AppHandle, token: &str) {
         })
     };
     if let Some((update, show)) = update {
+        crate::windows::emit_runtime(app, &update);
         if show && update.state == RuntimeStatus::Ready {
             let _ = crate::windows::sessions::show_ready(app, token);
         }
-        crate::windows::emit_runtime(app, &update);
     }
 }
 
@@ -203,10 +203,10 @@ pub fn migration_complete(app: &AppHandle, token: &str) {
                 &update.id, "info", "host", "本次数据迁移已提交；后续页面故障不会自动回退数据，可从版本历史或数据管理处理。",
             );
         }
+        crate::windows::emit_runtime(app, &update);
         if show && update.state == RuntimeStatus::Ready {
             let _ = crate::windows::sessions::show_ready(app, token);
         }
-        crate::windows::emit_runtime(app, &update);
     }
 }
 
@@ -244,10 +244,10 @@ pub fn initialized(app: &AppHandle, token: &str) -> Result<()> {
             !active.reviewing && !active.instance.background,
         )
     };
+    crate::windows::emit_runtime(app, &update);
     if show {
         crate::windows::sessions::show_ready(app, token)?;
     }
-    crate::windows::emit_runtime(app, &update);
     crate::windows::custom::emit(app, token, "ready");
     Ok(())
 }
