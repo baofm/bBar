@@ -538,7 +538,7 @@ fn render_dsh_yaml(original: Option<&[u8]>, port: u16, secret: &str) -> storage:
             rendered.push_str(&block);
             Ok(rendered.into_bytes())
         }
-        Some((start, end, trimmed)) if trimmed == "[]" => {
+        Some((start, end, "[]")) => {
             if dsh_first_non_comment_line(&text[end..]).is_some() {
                 return Err("客户端配置不是有效YAML数组，未修改".into());
             }
