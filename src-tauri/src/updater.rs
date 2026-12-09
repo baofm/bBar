@@ -21,7 +21,6 @@ const REPOSITORY: &str = "baofm/bBar";
 const API: &str = "https://api.github.com/repos/baofm/bBar/releases";
 const PUBLIC_KEY: &str = include_str!("../update-public-key.txt");
 const MAX_PACKAGE: u64 = 256 * 1024 * 1024;
-const TOKEN_KEY: &str = "github-update-token";
 const OPTIONS_KEY: &str = "app-update.options";
 const CANCELLED: &str = "操作已取消";
 const DOWNLOAD_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -101,7 +100,6 @@ pub struct View {
     current_version: String,
     repository: &'static str,
     include_prerelease: bool,
-    has_token: bool,
     release: Option<ReleaseInfo>,
     progress: Progress,
 }
@@ -159,21 +157,14 @@ fn options(app: &AppHandle) -> Result<Options> {
         .transpose()
         .map(Option::unwrap_or_default)
 }
-fn token(app: &AppHandle) -> Result<Option<String>> {
-    crate::credentials::host(&app.config().identifier, TOKEN_KEY, "credentials.get", None)
-        .map(|value| value.as_str().map(str::to_owned))
-        .map_err(|error| error.to_string())
-}
 fn view(app: &AppHandle) -> Result<View> {
     let options = options(app)?;
-    let has_token = token(app)?.is_some();
     let state = app.state::<UpdateState>();
     let session = state.session.lock().unwrap();
     Ok(View {
         current_version: env!("CARGO_PKG_VERSION").into(),
         repository: REPOSITORY,
         include_prerelease: options.include_prerelease,
-        has_token,
         release: session
             .candidate
             .as_ref()
@@ -243,38 +234,12 @@ pub fn set_app_update_options(
     app: AppHandle,
     webview: Webview,
     include_prerelease: bool,
-    access_token: Option<String>,
-    remove_token: bool,
 ) -> Result<View> {
     crate::commands::host(&webview)?;
-    if remove_token && access_token.is_some() {
-        return Err("不能同时保存和清除访问令牌".into());
-    }
     let state = app.state::<UpdateState>();
     let mut session = state.session.lock().unwrap();
     if session.operation.is_some() || session.progress.phase == "installing" {
         return Err("请等待当前更新操作完成，或先取消下载".into());
-    }
-    if let Some(value) = access_token {
-        let value = value.trim();
-        if value.is_empty() || value.len() > 2560 || !value.bytes().all(|c| c.is_ascii_graphic()) {
-            return Err("请输入有效的 GitHub 访问令牌".into());
-        }
-        crate::credentials::host(
-            &app.config().identifier,
-            TOKEN_KEY,
-            "credentials.set",
-            Some(value),
-        )
-        .map_err(|error| error.to_string())?;
-    } else if remove_token && token(&app)?.is_some() {
-        crate::credentials::host(
-            &app.config().identifier,
-            TOKEN_KEY,
-            "credentials.remove",
-            None,
-        )
-        .map_err(|error| error.to_string())?;
     }
     app.state::<AppState>().store.lock().unwrap().db.execute(
         "INSERT INTO metadata(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
@@ -367,12 +332,7 @@ fn download_host(url: &Url) -> bool {
         )
 }
 
-async fn response(
-    client: &Client,
-    address: &str,
-    accept: &str,
-    credential: Option<&str>,
-) -> Result<Response> {
+async fn response(client: &Client, address: &str, accept: &str) -> Result<Response> {
     let mut url = Url::parse(address).map_err(|_| "更新地址无效")?;
     for _ in 0..4 {
         if !download_host(&url) {
@@ -381,9 +341,6 @@ async fn response(
         let mut request = client.get(url.clone()).header("Accept", accept);
         if url.host_str() == Some("api.github.com") {
             request = request.header("X-GitHub-Api-Version", "2022-11-28");
-            if let Some(credential) = credential {
-                request = request.bearer_auth(credential);
-            }
         }
         let response = request
             .send()
@@ -400,9 +357,8 @@ async fn response(
         }
         if !response.status().is_success() {
             return Err(match response.status().as_u16() {
-                401 => "GitHub 访问令牌无效或已过期，请重新配置".into(),
-                403 => "GitHub 拒绝访问或请求频率超限，请检查令牌的仓库读取权限后重试".into(),
-                404 => "尚无可访问的 Release，或仓库需要有读取权限的 GitHub 令牌".into(),
+                403 => "GitHub 拒绝访问或请求频率超限，请稍后重试".into(),
+                404 => "尚无可访问的 Release".into(),
                 code => format!("更新服务返回 HTTP {code}，请稍后重试"),
             });
         }
@@ -411,14 +367,8 @@ async fn response(
     Err("更新下载跳转次数过多".into())
 }
 
-async fn bytes(
-    client: &Client,
-    address: &str,
-    accept: &str,
-    credential: Option<&str>,
-    limit: usize,
-) -> Result<Vec<u8>> {
-    let mut response = response(client, address, accept, credential).await?;
+async fn bytes(client: &Client, address: &str, accept: &str, limit: usize) -> Result<Vec<u8>> {
+    let mut response = response(client, address, accept).await?;
     if response
         .content_length()
         .is_some_and(|length| length > limit as u64)
@@ -457,7 +407,6 @@ async fn check(app: &AppHandle) -> Result<Option<Candidate>> {
         return Err("请从安装后的 bBar.app 检查更新，开发程序不支持应用内更新".into());
     }
     let options = options(app)?;
-    let credential = token(app)?;
     let client = client_builder()
         .timeout(Duration::from_secs(180))
         .build()
@@ -466,7 +415,6 @@ async fn check(app: &AppHandle) -> Result<Option<Candidate>> {
         &client,
         &format!("{API}?per_page=100"),
         "application/vnd.github+json",
-        credential.as_deref(),
         4 * 1024 * 1024,
     )
     .await?;
@@ -496,7 +444,6 @@ async fn check(app: &AppHandle) -> Result<Option<Candidate>> {
         &client,
         &asset_url(signature_asset.id),
         "application/octet-stream",
-        credential.as_deref(),
         16 * 1024,
     )
     .await?;
@@ -654,7 +601,6 @@ async fn read_package(
 }
 
 async fn download(app: &AppHandle, candidate: &Candidate) -> Result<Vec<u8>> {
-    let credential = token(app)?;
     let client = client_builder()
         .build()
         .map_err(|error| error.to_string())?;
@@ -662,7 +608,6 @@ async fn download(app: &AppHandle, candidate: &Candidate) -> Result<Vec<u8>> {
         &client,
         &asset_url(candidate.asset.id),
         "application/octet-stream",
-        credential.as_deref(),
     )
     .await?;
     let mut last_event = Instant::now();

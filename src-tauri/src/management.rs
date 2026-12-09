@@ -689,8 +689,6 @@ async fn dispatch(
             app.clone(),
             webview.clone(),
             field(args, "includePrerelease")?,
-            field(args, "accessToken")?,
-            field(args, "removeToken")?,
         )),
         "set_instruction_preferences" => value(
             crate::instructions::set_instruction_preferences(

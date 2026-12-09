@@ -262,7 +262,7 @@ try {
   await home(); await click('.brand-button'); await nav('应用更新')
   await until(() => main.evaluate('document.querySelector("h1")?.textContent==="应用更新"'), '更新页面')
   const update = await main.invoke('get_app_update_state')
-  assert.equal(update.hasToken, false); assert.equal(update.includePrerelease, build.version.includes('-'))
+  assert.equal(update.includePrerelease, build.version.includes('-'))
   await assert.rejects(main.invoke('download_app_update'), /请先检查更新/); await shot('updates')
   const result = await main.invoke('check_app_update')
   assert.ok(['current', 'available', 'error'].includes(result.progress.phase))
