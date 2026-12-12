@@ -228,6 +228,9 @@ function applyAppIcons(commands: CommandItem[]) {
   }
 }
 
+let lastHydratedSnapshot: Snapshot | null = null
+let dynamicSearchPending = false
+
 function updateAppIcons(icons: Record<string, string>) {
   // Keep late snapshot/search responses from replacing hydrated icons with placeholders.
   for (const [id, icon] of Object.entries(icons)) hydratedAppIcons.set(id, icon)
@@ -237,7 +240,11 @@ function updateAppIcons(icons: Record<string, string>) {
     const icon = hydratedAppIcons.get(command.id)
     return icon && icon !== command.icon ? { ...command, icon } : command
   })
-  if (snapshot.value) snapshot.value = { ...snapshot.value, commands: hydrate(snapshot.value.commands) }
+  if (snapshot.value) {
+    const next = { ...snapshot.value, commands: hydrate(snapshot.value.commands) }
+    lastHydratedSnapshot = next
+    snapshot.value = next
+  }
   searchResults.value = hydrate(searchResults.value)
   homeDisplay.results = hydrate(homeDisplay.results)
 }
@@ -552,7 +559,9 @@ async function search(revision = ++searchRevision, cancelled = cancelDynamicSear
     commitSearch(nextQuery, results, nextContextPath, nextInputId, nextContextText)
     searching.value = false
     if (view.value === 'home' && snapshot.value?.hasSearchProviders) {
+      dynamicSearchPending = true
       const dynamic = await invoke<SearchResult[]>('get_dynamic_results', { query: nextQuery, contextPath: nextContextPath, contextText: nextContextText, inputId: nextInputId, revision })
+      if (revision === searchRevision) dynamicSearchPending = false
       if (revision !== searchRevision || view.value !== 'home') return
       const selected = selectableCommands.value[selectedIndex.value]?.id
       searchResults.value = [...results, ...dynamic]
@@ -564,12 +573,17 @@ async function search(revision = ++searchRevision, cancelled = cancelDynamicSear
       notify(errorText(error), 'error')
     }
   } finally {
-    if (revision === searchRevision) searching.value = false
+    if (revision === searchRevision) {
+      dynamicSearchPending = false
+      searching.value = false
+    }
   }
 }
 
 function cancelDynamicSearch(revision: number) {
-  return desktop ? invoke('cancel_dynamic_search', { revision }).catch(() => {}) : Promise.resolve()
+  if (!desktop || !dynamicSearchPending) return Promise.resolve()
+  dynamicSearchPending = false
+  return invoke('cancel_dynamic_search', { revision }).catch(() => {})
 }
 
 function scheduleSearch() {
@@ -602,7 +616,8 @@ watch([searchQuery, view, isComposing, searchContextPath, searchInputId, searchC
   }
   scheduleSearch()
 }, { flush: 'sync' })
-watch(snapshot, () => {
+watch(snapshot, next => {
+  if (next && next === lastHydratedSnapshot) return
   closeCommandMenu()
   if (searchQuery.value.trim() || searchContextPath.value || searchInputId.value || searchContextText.value !== null) scheduleSearch()
 })

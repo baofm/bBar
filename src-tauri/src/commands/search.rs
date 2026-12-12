@@ -43,9 +43,8 @@ fn run(
     {
         return Err("输入内容超过 1 MB，请在插件中打开".into());
     }
-    let (mut snapshot, records) = catalog::search_data(state)?;
+    let (snapshot, records) = catalog::search_data(state)?;
     if scope.as_deref() == Some("apps") {
-        snapshot.commands.retain(|command| command.kind == "app");
         let prepared = state
             .search_index
             .lock()
@@ -108,6 +107,6 @@ fn run(
         let usage_counts = state.lock_store()?.usage_counts()?;
         search::sort_actions_by_usage(&mut results, &usage_counts);
     }
-    catalog::hydrate_plugin_icons(state, &mut results)?;
+    catalog::hydrate_plugin_icons(&records, &mut results);
     Ok(results)
 }

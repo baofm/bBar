@@ -4,7 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const RESOURCE_CHECK_INTERVAL: Duration = Duration::from_secs(1);
+const RESOURCE_CHECK_INTERVAL: Duration = Duration::from_secs(15);
 
 #[derive(Default)]
 pub(super) struct CatalogCache {

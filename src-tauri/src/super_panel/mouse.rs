@@ -1,9 +1,9 @@
-use super::{PanelState, request_open};
-use crate::storage::Result;
+use super::{PanelState, request_open_with_source};
+use crate::{storage::Result, system_context::WindowContext};
 use std::{
     sync::{
         Mutex, OnceLock,
-        atomic::{AtomicU32, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -27,6 +27,7 @@ use windows::Win32::{
 static APP: OnceLock<AppHandle> = OnceLock::new();
 static THREAD: AtomicU32 = AtomicU32::new(0);
 static TIMER: AtomicUsize = AtomicUsize::new(0);
+static TRACKING: AtomicBool = AtomicBool::new(false);
 static GESTURE: Mutex<Option<Gesture>> = Mutex::new(None);
 const REPLAY: usize = 0x4254504C;
 const REPLAY_MESSAGE: u32 = 0x8001;
@@ -36,6 +37,7 @@ struct Gesture {
     started: Instant,
     position: (i32, i32),
     window: isize,
+    source: WindowContext,
     hold: bool,
     hold_delay: Duration,
     cancelled: bool,
@@ -105,8 +107,11 @@ unsafe extern "system" fn hook(code: i32, message: WPARAM, data: LPARAM) -> LRES
         return unsafe { CallNextHookEx(None, code, message, data) };
     }
     let kind = message.0 as u32;
-    let mut gesture = GESTURE.lock().unwrap();
     if kind == WM_MOUSEMOVE {
+        if !TRACKING.load(Ordering::Relaxed) {
+            return unsafe { CallNextHookEx(None, code, message, data) };
+        }
+        let mut gesture = GESTURE.lock().unwrap();
         if let Some(gesture) = gesture.as_mut()
             && ((event.pt.x - gesture.position.0).abs() > 10
                 || (event.pt.y - gesture.position.1).abs() > 10)
@@ -118,12 +123,14 @@ unsafe extern "system" fn hook(code: i32, message: WPARAM, data: LPARAM) -> LRES
             }
         }
     } else if let Some((button, down)) = button(kind, event.mouseData) {
+        let mut gesture = GESTURE.lock().unwrap();
         if !down {
             if gesture
                 .as_ref()
                 .is_some_and(|gesture| gesture.button == button)
             {
                 let ended = gesture.take().unwrap();
+                TRACKING.store(false, Ordering::Release);
                 let _ = unsafe { KillTimer(None, TIMER.swap(0, Ordering::SeqCst)) };
                 let same_window = unsafe { GetForegroundWindow().0 as isize } == ended.window;
                 let suppress = !ended.forwarded;
@@ -141,7 +148,7 @@ unsafe extern "system" fn hook(code: i32, message: WPARAM, data: LPARAM) -> LRES
                         .clone();
                     if settings.master_enabled && settings.enabled {
                         drop(gesture);
-                        request_open(APP.get().unwrap(), false);
+                        request_open_with_source(APP.get().unwrap(), false, Some(ended.source));
                     } else {
                         queue_replay(button, true);
                     }
@@ -169,17 +176,20 @@ unsafe extern "system" fn hook(code: i32, message: WPARAM, data: LPARAM) -> LRES
                     crate::system_context::foreground().filter(|source| !settings.blocked(source))
             {
                 let hold = settings.trigger.ends_with("hold");
+                let window = source.handle.parse().unwrap();
                 *gesture = Some(Gesture {
                     button,
                     started: Instant::now(),
                     position: (event.pt.x, event.pt.y),
-                    window: source.handle.parse().unwrap(),
+                    window,
+                    source,
                     hold,
                     hold_delay: Duration::from_millis(settings.hold_delay_ms),
                     cancelled: false,
                     fired: false,
                     forwarded: false,
                 });
+                TRACKING.store(true, Ordering::Release);
                 if hold {
                     TIMER.store(unsafe { SetTimer(None, 0, 30, None) }, Ordering::SeqCst);
                 }
@@ -210,7 +220,8 @@ fn tick() {
         }
         drop(settings);
         gesture.fired = true;
-        request_open(APP.get().unwrap(), false);
+        let source = gesture.source.clone();
+        request_open_with_source(APP.get().unwrap(), false, Some(source));
     }
 }
 

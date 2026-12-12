@@ -24,7 +24,7 @@ const symbol = computed(() => {
 
 <template>
   <span class="command-icon" :class="[image ? 'has-image' : `kind-${kind || 'builtin'}`, { 'image-save-icon': id === 'builtin:save-image', 'image-preview-icon': id === 'builtin:preview-image' }]" aria-hidden="true">
-    <img v-if="image" :src="image" alt="" draggable="false" />
+    <img v-if="image" :src="image" alt="" draggable="false" decoding="async" />
     <component :is="symbol" v-else :size="23" :stroke-width="1.7" />
   </span>
 </template>

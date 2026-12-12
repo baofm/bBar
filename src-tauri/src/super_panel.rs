@@ -318,6 +318,14 @@ pub fn changed(app: &AppHandle) {
 }
 
 pub fn request_open(app: &AppHandle, preview: bool) {
+    request_open_with_source(app, preview, None);
+}
+
+pub(super) fn request_open_with_source(
+    app: &AppHandle,
+    preview: bool,
+    captured_source: Option<WindowContext>,
+) {
     let state = app.state::<PanelState>();
     if !state.settings.lock().unwrap().master_enabled {
         return;
@@ -329,7 +337,7 @@ pub fn request_open(app: &AppHandle, preview: bool) {
     let source = if preview {
         None
     } else {
-        crate::system_context::foreground()
+        captured_source.or_else(crate::system_context::foreground)
     };
     let app = app.clone();
     tauri::async_runtime::spawn(async move {

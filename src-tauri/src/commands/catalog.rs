@@ -47,14 +47,13 @@ pub(crate) fn command_exists(state: &AppState, id: &str) -> Result<bool> {
         }))
 }
 
-pub(super) fn hydrate_plugin_icons(state: &AppState, results: &mut [SearchResult]) -> Result<()> {
+pub(super) fn hydrate_plugin_icons(records: &[PluginRecord], results: &mut [SearchResult]) {
     if !results
         .iter()
         .any(|result| result.command.kind == "plugin" && result.command.icon.is_none())
     {
-        return Ok(());
+        return;
     }
-    let records = state.lock_store()?.plugins()?;
     let mut icons = HashMap::new();
     for result in results
         .iter_mut()
@@ -70,7 +69,6 @@ pub(super) fn hydrate_plugin_icons(state: &AppState, results: &mut [SearchResult
                 .clone();
         }
     }
-    Ok(())
 }
 
 pub(crate) fn snapshot(state: &AppState) -> Result<Snapshot> {
