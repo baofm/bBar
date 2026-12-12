@@ -11,6 +11,7 @@ export interface Settings {
   themeColor: ThemeColor
   topbarAccentLine: boolean
   showSearchIcon: boolean
+  showSelectedIndicator: boolean
   pluginLoadingAnimation: PluginLoadingAnimation
   acrylicTransparency: number | null
   macosTransparency: number | null

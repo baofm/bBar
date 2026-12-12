@@ -1292,7 +1292,7 @@ watch(() => snapshot.value?.settings.macosTransparency, value => { if (value !==
 
 
     <main v-else-if="view === 'home'" id="command-results" class="launcher-content" :class="{ 'launcher-list': listMode }" :aria-busy="searchPending" :style="{ '--command-columns': gridColumns, '--launcher-max-height': `${launcherMaxHeight}px` }">
-      <div ref="launcherBody" class="launcher-body">
+      <div ref="launcherBody" class="launcher-body" :class="{ 'hide-selected-indicator': snapshot?.settings.showSelectedIndicator === false }">
         <section v-for="section in displayedSections" :key="section.id" class="command-section">
           <div v-if="!listMode" :id="`section-${section.id}`" class="section-heading">
             <h2 v-if="section.expandable" class="section-toggle-heading">

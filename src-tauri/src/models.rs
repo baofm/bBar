@@ -10,6 +10,7 @@ pub struct Settings {
     pub theme_color: String,
     pub topbar_accent_line: bool,
     pub show_search_icon: bool,
+    pub show_selected_indicator: bool,
     pub plugin_loading_animation: String,
     // None preserves each theme's original acrylic tint.
     pub acrylic_transparency: Option<u8>,
@@ -42,6 +43,7 @@ impl Default for Settings {
             theme_color: "ocean".into(),
             topbar_accent_line: true,
             show_search_icon: true,
+            show_selected_indicator: true,
             plugin_loading_animation: "orbit".into(),
             acrylic_transparency: None,
             macos_transparency: None,

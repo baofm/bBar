@@ -342,6 +342,7 @@ h1, h2, h3, p { margin: 0; }
 .command-tile:hover:not(.selected) { background: var(--surface-hover); }
 .command-tile.selected { background: var(--surface-selected); box-shadow: inset 0 0 0 1px var(--selection-line), inset 0 1px 0 var(--highlight); }
 .command-tile.selected::after { content: ''; position: absolute; left: 50%; bottom: 4px; width: 18px; height: 2.5px; transform: translateX(-50%); border-radius: 2px; background: var(--accent); opacity: .88; pointer-events: none; }
+.hide-selected-indicator .command-tile.selected::after { display: none; }
 .command-activate { width: 100%; height: 100%; padding: 11px 5px 5px; display: flex; flex-direction: column; align-items: center; gap: 7px; border-radius: inherit; overflow: hidden; }
 .command-activate:focus-visible { outline-offset: -2px; }
 .command-icon { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 9px; flex-shrink: 0; }

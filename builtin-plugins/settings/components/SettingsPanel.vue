@@ -197,6 +197,10 @@ function captureShortcut(event: KeyboardEvent) {
           <button class="switch" :class="{ checked: settings.showSearchIcon !== false }" :disabled="busy" role="switch" :aria-checked="settings.showSearchIcon !== false" aria-label="搜索栏图标" @click="emit('change', { showSearchIcon: settings.showSearchIcon === false })"><span /></button>
         </div>
         <div class="setting-row">
+          <div class="setting-copy"><span>选中底部指示条</span><p>在搜索面板网格视图中，选中项底部显示主题色指示条。默认开启。</p></div>
+          <button class="switch" :class="{ checked: settings.showSelectedIndicator !== false }" :disabled="busy" role="switch" :aria-checked="settings.showSelectedIndicator !== false" aria-label="选中底部指示条" @click="emit('change', { showSelectedIndicator: settings.showSelectedIndicator === false })"><span /></button>
+        </div>
+        <div class="setting-row">
           <div class="setting-copy"><label for="plugin-loading-animation">插件加载动画</label><p>右侧图标的加载效果，默认使用细环追光。</p></div>
           <div class="loading-animation-control">
             <PluginStatusIcon :loading="true" :animation="settings.pluginLoadingAnimation || 'orbit'" aria-hidden="true"><BrandMark /></PluginStatusIcon>
