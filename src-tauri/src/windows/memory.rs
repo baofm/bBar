@@ -48,6 +48,15 @@ pub fn visibility(app: &AppHandle, visible: bool) {
 }
 
 fn apply(app: &AppHandle, revision: u64, visible: bool) {
+    if !app
+        .state::<LauncherMemory>()
+        .0
+        .lock()
+        .unwrap()
+        .current(revision, visible)
+    {
+        return;
+    }
     let Some(view) = app.get_webview("main") else {
         return;
     };
