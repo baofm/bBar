@@ -370,7 +370,11 @@ impl NativeManager {
                 if line.capacity() > 64 * 1024 {
                     line.shrink_to(64 * 1024);
                 }
-                if let Some(event) = message.get("event").and_then(Value::as_str).map(str::to_owned) {
+                if let Some(event) = message
+                    .get("event")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                {
                     let _events = process.events.lock().unwrap();
                     if process.stopped.load(Ordering::SeqCst) {
                         break;

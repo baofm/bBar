@@ -596,45 +596,43 @@ pub fn start(app: AppHandle) {
         loop {
             interval.tick().await;
             let app_for_poll = app.clone();
-            let Ok((next_index, quitting, due)) =
-                tauri::async_runtime::spawn_blocking(move || {
-                    let state = app_for_poll.state::<AppState>();
-                    if state.quitting.load(std::sync::atomic::Ordering::SeqCst) {
-                        return (index, true, Vec::new());
-                    }
-                    let _mutation = state.plugin_mutation.lock().unwrap();
-                    if state.quitting.load(std::sync::atomic::Ordering::SeqCst) {
-                        return (index, true, Vec::new());
-                    }
-                    let mut store = state.store.lock().unwrap();
-                    let now = Utc::now();
-                    let mut due = vec![];
-                    match index.due(&store, now) {
-                        Ok(tasks) if !tasks.is_empty() => {
-                            // Recheck resources immediately before claiming a task; an
-                            // externally removed plugin need not have a DB revision.
-                            let records = store.recheck_plugins().unwrap_or_default();
-                            for (plugin, schedule) in tasks {
-                                if !records
-                                    .iter()
-                                    .any(|record| record.manifest.id == plugin && record.runnable())
-                                {
-                                    continue;
-                                }
-                                match claim_due(&mut store, &state.scheduler, &plugin, schedule, now)
-                                {
-                                    Ok(Some(task)) => due.push(task),
-                                    Ok(None) => (),
-                                    Err(error) => crate::host_error!("定时任务扫描失败：{error}"),
-                                }
+            let Ok((next_index, quitting, due)) = tauri::async_runtime::spawn_blocking(move || {
+                let state = app_for_poll.state::<AppState>();
+                if state.quitting.load(std::sync::atomic::Ordering::SeqCst) {
+                    return (index, true, Vec::new());
+                }
+                let _mutation = state.plugin_mutation.lock().unwrap();
+                if state.quitting.load(std::sync::atomic::Ordering::SeqCst) {
+                    return (index, true, Vec::new());
+                }
+                let mut store = state.store.lock().unwrap();
+                let now = Utc::now();
+                let mut due = vec![];
+                match index.due(&store, now) {
+                    Ok(tasks) if !tasks.is_empty() => {
+                        // Recheck resources immediately before claiming a task; an
+                        // externally removed plugin need not have a DB revision.
+                        let records = store.recheck_plugins().unwrap_or_default();
+                        for (plugin, schedule) in tasks {
+                            if !records
+                                .iter()
+                                .any(|record| record.manifest.id == plugin && record.runnable())
+                            {
+                                continue;
+                            }
+                            match claim_due(&mut store, &state.scheduler, &plugin, schedule, now) {
+                                Ok(Some(task)) => due.push(task),
+                                Ok(None) => (),
+                                Err(error) => crate::host_error!("定时任务扫描失败：{error}"),
                             }
                         }
-                        Ok(_) => (),
-                        Err(error) => crate::host_error!("定时任务索引失败：{error}"),
                     }
-                    (index, false, due)
-                })
-                .await
+                    Ok(_) => (),
+                    Err(error) => crate::host_error!("定时任务索引失败：{error}"),
+                }
+                (index, false, due)
+            })
+            .await
             else {
                 break;
             };

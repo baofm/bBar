@@ -55,9 +55,9 @@ try {
   const tile = `[...document.querySelectorAll('.command-activate')].find(button=>button.textContent.includes('界面验收'))`
   await until(() => main.evaluate(`!!(${tile}) && document.querySelector('#command-results')?.getAttribute('aria-busy')==='false'`), 'pinyin result')
   const calls = await main.evaluate('window.__probeCalls')
-  assert.equal(calls.filter(name => name === 'cancel_dynamic_search').length, 1)
+  assert.equal(calls.filter(name => name === 'cancel_dynamic_search').length, 0)
   assert.equal(calls.filter(name => name === 'get_dynamic_results').length, 0)
-  check('拼音搜索命中，每轮只取消一次，无提供者时不请求动态结果')
+  check('拼音搜索命中；无动态提供者时不请求结果或发送取消 IPC')
 
   const id = `plugin:${manifest.id}:main:open`
   const icon = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="red"/></svg>').toString('base64')

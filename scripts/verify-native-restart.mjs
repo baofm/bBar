@@ -5,7 +5,7 @@ import { access, cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { connect, targets, until, pause, openPluginManager } from './lib/webview-test.mjs'
+import { connect, connectSettings, targets, until, pause } from './lib/webview-test.mjs'
 
 const { values } = parseArgs({ options: { baseline: { type: 'boolean' }, 'build-dir': { type: 'string', default: 'debug-review' }, 'quicksearch-root': { type: 'string' }, 'service-cycle': { type: 'boolean' } } })
 assert.ok(!values['service-cycle'] || (values['quicksearch-root'] && !values.baseline), '--service-cycle 需要真实 QuickSearch，且仅用于修复后验收')
@@ -42,7 +42,7 @@ if (values['quicksearch-root']) {
 }
 db.prepare('INSERT INTO settings VALUES(1,?)').run(JSON.stringify({ theme: 'dark', shortcut: 'Ctrl+Alt+Shift+F10', hideOnBlur: false, launchAtLogin: false, superPanel: { masterEnabled: false } })); db.close()
 const host = spawn(executable, [], { windowsHide: true, env: { ...process.env, BBAR_DATA_DIR: data, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=0' }, stdio: ['ignore', 'pipe', 'pipe'] })
-let output = '', main, restoreStoppedService = false
+let output = '', main, settingsClient, restoreStoppedService = false
 host.stdout.on('data', b => output += b); host.stderr.on('data', b => output += b)
 const connections = [], report = { build, baseline: !!values.baseline, checks: [], startedAt: new Date().toISOString() }
 const connection = async t => { const c = await connect(t); connections.push(c); return c }
@@ -77,16 +77,17 @@ async function open(id = manifest.id, feature = 'probe') {
 }
 async function stopFromMyPlugins(plugin, id) {
   await main.invoke('session_action', { token: plugin.token, action: 'back' })
-  if (!await main.evaluate('!!document.querySelector(".plugins-page")')) await openPluginManager(main)
+  settingsClient = await connectSettings(main, [data, join(process.env.LOCALAPPDATA, build.identifier)], { page: 'plugins' })
+  connections.push(settingsClient)
   const label = `停止 ${id === manifest.id ? manifest.name : quicksearch.name} 的原生程序`
   const selector = `Array.from(document.querySelectorAll('button')).find(b=>b.getAttribute('aria-label')===${JSON.stringify(label)})`
-  await until(() => main.evaluate(`!!(${selector}) && !(${selector}).disabled`), '我的插件停止入口')
-  await main.evaluate(`(${selector}).click()`)
+  await until(() => settingsClient.evaluate(`!!(${selector}) && !(${selector}).disabled`), '我的插件停止入口')
+  await settingsClient.evaluate(`(${selector}).click()`)
   const confirm = `Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='停止整个进程')`
-  await until(() => main.evaluate(`!!(${confirm}) && !(${confirm}).disabled`), '停止确认')
-  await main.evaluate(`(${confirm}).click()`)
+  await until(() => settingsClient.evaluate(`!!(${confirm}) && !(${confirm}).disabled`), '停止确认')
+  await settingsClient.evaluate(`(${confirm}).click()`)
   await until(async () => !(await main.invoke('get_native_status')).find(p => p.id === id)?.running, '辅助进程已停止')
-  await until(() => main.evaluate(`!(${confirm})`), '停止确认关闭')
+  await until(() => settingsClient.evaluate(`!(${confirm})`), '停止确认关闭')
 }
 try {
   main = await connection(await until(async () => (await discover()).find(t => t.type === 'page' && !t.url.includes('bbar-plugin.') && !t.url.includes('window=')), '测试主页面'))

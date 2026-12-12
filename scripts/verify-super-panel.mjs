@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
-import { connect, targets, until, pause } from './lib/webview-test.mjs'
+import { connect, connectSettings, targets, until, pause } from './lib/webview-test.mjs'
 
 const build = JSON.parse(await readFile('debug-review/build.json', 'utf8'))
 assert.match(build.identifier, /^dev\.bbar\.review\d+$/)
@@ -14,7 +14,7 @@ const root = resolve(`artifacts/super-panel/run-${Date.now()}`), data = join(roo
 await mkdir(data, { recursive: true }); await mkdir(sourceDir)
 await writeFile('artifacts/super-panel/latest-run.txt', root)
 const report = { build, mode: process.argv.includes('--layout-only') ? 'layout' : 'full', checks: [], startedAt: new Date().toISOString() }, connections = [], children = []
-let serial = 0, output = '', main, panel, host, receiver
+let serial = 0, output = '', main, panel, host, receiver, settingsClient
 const check = (name, detail) => { report.checks.push({ name, detail, status: 'passed' }); console.log(`PASS ${name}`) }
 const child = (file, args, options = {}) => {
   const value = spawn(file, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], ...options })
@@ -245,25 +245,24 @@ try {
   check('屏蔽应用、关闭鼠标后仍可使用快捷键')
   await main.send('Page.reload')
   await until(() => main.evaluate('!!document.querySelector(".brand-button")&&!document.querySelector(".brand-button").disabled'), '刷新测试配置')
-  await main.evaluate('document.querySelector(".brand-button").click()')
-  await until(() => main.evaluate('!!document.querySelector(".sidebar")'), '设置侧栏')
-  await main.evaluate('Array.from(document.querySelectorAll(".sidebar button")).find(b=>b.textContent.includes("超级面板")).click()')
-  await until(() => main.evaluate('!!document.querySelector("#panel-trigger")'), '面板设置页')
-  assert.equal(await main.evaluate('document.querySelectorAll("#panel-trigger option").length'), 7)
-  await main.evaluate(`const trigger=document.querySelector('#panel-trigger');trigger.value='right-hold';trigger.dispatchEvent(new Event('change',{bubbles:true}))`)
-  await until(() => main.evaluate('!!document.querySelector("#panel-hold-delay") && !document.querySelector("#panel-hold-delay").disabled'), '长按时间滑块')
-  await main.evaluate(`const slider=document.querySelector('#panel-hold-delay');slider.value='300';slider.dispatchEvent(new Event('change',{bubbles:true}))`)
+  settingsClient = await connectSettings(main, [data, join(process.env.LOCALAPPDATA, build.identifier)], { page: 'panel-settings' })
+  connections.push(settingsClient)
+  await until(() => settingsClient.evaluate('document.querySelector(".manager-content")?.dataset.page==="panel-settings" && !!document.querySelector("#panel-trigger")'), '面板设置页')
+  assert.equal(await settingsClient.evaluate('document.querySelectorAll("#panel-trigger option").length'), 7)
+  await settingsClient.evaluate(`const trigger=document.querySelector('#panel-trigger');trigger.value='right-hold';trigger.dispatchEvent(new Event('change',{bubbles:true}))`)
+  await until(() => settingsClient.evaluate('!!document.querySelector("#panel-hold-delay") && !document.querySelector("#panel-hold-delay").disabled'), '长按时间滑块')
+  await settingsClient.evaluate(`const slider=document.querySelector('#panel-hold-delay');slider.value='300';slider.dispatchEvent(new Event('change',{bubbles:true}))`)
   await until(async () => (await main.invoke('get_snapshot')).settings.superPanel.holdDelayMs === 300, '长按时间保存')
   check('设置页长按滑块持久化')
-  await main.evaluate(`document.querySelector('[aria-label="启用鼠标唤起"]').click(); const input=document.querySelector('#panel-trigger');input.value='back-click';input.dispatchEvent(new Event('change',{bubbles:true}))`)
+  await settingsClient.evaluate(`document.querySelector('[aria-label="启用鼠标唤起"]').click(); const input=document.querySelector('#panel-trigger');input.value='back-click';input.dispatchEvent(new Event('change',{bubbles:true}))`)
   await until(async () => { const s = (await main.invoke('get_snapshot')).settings.superPanel; return s.enabled && s.trigger === 'back-click' }, '连续更改自动保存')
   check('设置页入口、连续修改即时保存')
   const beforeDisable = (await main.invoke('get_snapshot')).settings.superPanel
   await main.invoke('show_super_panel'); await shown()
-  await main.evaluate(`document.querySelector('[aria-label="启用超级面板"]').click()`)
+  await settingsClient.evaluate(`document.querySelector('[aria-label="启用超级面板"]').click()`)
   await until(async () => !(await main.invoke('get_snapshot')).settings.superPanel.masterEnabled, '总开关即时保存')
   await closed()
-  assert.equal(await main.evaluate('document.querySelector(".panel-settings .page-heading button").disabled'), true)
+  assert.equal(await settingsClient.evaluate('document.querySelector(".panel-settings .page-heading button").disabled'), true)
   await assert.rejects(main.invoke('show_super_panel'), /总开关/)
   const persisted = new DatabaseSync(join(data, 'bbar.db'))
   assert.equal(JSON.parse(persisted.prepare('SELECT value FROM settings WHERE id=1').get().value).superPanel.masterEnabled, false)
@@ -285,7 +284,7 @@ try {
   assert.equal((await main.invoke('get_snapshot')).settings.superPanel.masterEnabled, false)
   await main.invoke('save_settings', { settings: disabledSettings, panelChanges: {} })
   check('关闭后释放组合键，重新启用时检查快捷键冲突')
-  await main.evaluate(`document.querySelector('[aria-label="启用超级面板"]').click()`)
+  await settingsClient.evaluate(`document.querySelector('[aria-label="启用超级面板"]').click()`)
   await until(async () => (await main.invoke('get_snapshot')).settings.superPanel.masterEnabled, '重新开启总开关')
   assert.deepEqual((await main.invoke('get_snapshot')).settings.superPanel, beforeDisable)
   for (const button of ['back', 'shortcut']) {

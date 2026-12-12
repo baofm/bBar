@@ -8,7 +8,7 @@ import { createServer } from 'node:http';
 import { resolve, join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { connect, targets, until, pause } from './lib/webview-test.mjs';
+import { connect, connectSettings, targets, until, pause } from './lib/webview-test.mjs';
 
 const buildRoot=resolve('debug-review');
 const build=JSON.parse(await readFile(join(buildRoot,'build.json'),'utf8'));
@@ -73,7 +73,7 @@ const db=new DatabaseSync(join(data,'bbar.db'));
 db.exec("CREATE TABLE plugins(id TEXT PRIMARY KEY,manifest TEXT NOT NULL,root TEXT NOT NULL,enabled INTEGER NOT NULL,source_type TEXT NOT NULL);CREATE TABLE settings(id INTEGER PRIMARY KEY,value TEXT NOT NULL);CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL);INSERT INTO metadata VALUES('bundled-seeded','1')");
 db.prepare('INSERT INTO plugins VALUES(?,?,?,?,?)').run(manifest.id,JSON.stringify(manifest),fixture,1,'package');
 db.prepare('INSERT INTO settings VALUES(1,?)').run(JSON.stringify({theme:'dark',shortcut:'Ctrl+Alt+Shift+F10',launchAtLogin:false,hideOnBlur:true}));db.close();
-let output='',main,page,child,client,receiver,receiverCommand;let receiverOutput='',receiverSequence=0;
+let output='',main,page,child,client,receiver,receiverCommand,settings;let receiverOutput='',receiverSequence=0;
 const connections=[];const extraClients=[];
 const report={build,dataDir:data,startedAt:new Date().toISOString(),checks:[]};
 const check=(name,detail)=>{report.checks.push({name,status:'passed',detail});console.log('PASS '+name);};
@@ -244,7 +244,7 @@ try{
   },'plugin:'+manifest.id+':task:open');
   for(const name of ['echo','wait'])await main.invoke('set_tool_enabled',{pluginId:manifest.id,name,enabled:true});
   await main.invoke('session_action',{token,action:'close'});
-  const status=await main.invoke('set_mcp_server',{enabled:true});
+  const status=await main.invoke('set_mcp_server',{enabled:true,port:0});
   const mcpHeaders=(await main.invoke('get_mcp_connection')).configuration.mcpServers.bbar.headers;
   client=new Client({name:'bBar-standard-client-acceptance',version:'1.0.0'});
   await client.connect(new StreamableHTTPClientTransport(new URL(status.url),{requestInit:{headers:mcpHeaders}}));
@@ -472,19 +472,15 @@ try{
   check('签名目录真实下载、安装、权限扩展审核、保数据回退及目录/包篡改拒绝');
 
   }
-  show();
-  await until(()=>main.evaluate('!!document.querySelector(".brand-button")&&!document.querySelector(".brand-button").disabled'),'管理入口可用');
-  await main.evaluate('document.querySelector(".brand-button").click()');
-  await until(()=>main.evaluate('!!document.querySelector(".sidebar")'),'管理界面');
-  await main.evaluate('Array.from(document.querySelectorAll(".sidebar button")).find(button=>button.textContent.includes("扩展服务")).click()');
-  await until(()=>main.evaluate('!!document.querySelector(".extension-services")'),'扩展服务页面');
+  settings = await connectSettings(main, [data, join(process.env.LOCALAPPDATA, build.identifier)], { page: 'schedules' });
+  connections.push(settings);
+  await until(()=>settings.evaluate('document.querySelector(".manager-content")?.dataset.page==="schedules" && !!document.querySelector(".extension-services")'),'扩展服务页面');
   for(const label of ['自动任务','媒体处理','AI 服务','工具与 MCP','目录授权']){
-    await main.evaluate('Array.from(document.querySelectorAll(".service-tabs button")).find(button=>button.textContent.includes('+JSON.stringify(label)+')).click()');
+    await settings.evaluate('Array.from(document.querySelectorAll(".service-tabs button")).find(button=>button.textContent.includes('+JSON.stringify(label)+')).click()');
     await pause(150);
-    assert.equal(await main.evaluate('document.querySelector(".extension-services .plugin-inline-error")?.textContent??""'),'');
+    assert.equal(await settings.evaluate('document.querySelector(".extension-services .plugin-inline-error")?.textContent??""'),'');
   }
-  await main.evaluate('document.querySelector(".service-tabs button").click()');
-  const screenshot=await main.send('Page.captureScreenshot',{format:'png'});
+  const screenshot=await settings.send('Page.captureScreenshot',{format:'png'});
   await writeFile(join(root,'extension-services.png'),Buffer.from(screenshot.data,'base64'));
   report.passed=true;
 }catch(error){report.passed=false;report.error=error.stack;console.error(error);process.exitCode=1;}
