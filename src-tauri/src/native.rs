@@ -354,8 +354,9 @@ impl NativeManager {
             let mut reader = BufReader::new(output);
             let mut event_window = Instant::now();
             let mut event_count = 0;
+            let mut line = Vec::new();
             loop {
-                let mut line = Vec::new();
+                line.clear();
                 let read = (&mut reader)
                     .take(1024 * 1024 + 1)
                     .read_until(b'\n', &mut line);
@@ -363,10 +364,13 @@ impl NativeManager {
                 if !matches!(read, Ok(size) if size > 0 && size <= 1024 * 1024) {
                     break;
                 }
-                let Ok(message) = serde_json::from_slice::<Value>(&line) else {
+                let Ok(mut message) = serde_json::from_slice::<Value>(&line) else {
                     break;
                 };
-                if let Some(event) = message.get("event").and_then(Value::as_str) {
+                if line.capacity() > 64 * 1024 {
+                    line.shrink_to(64 * 1024);
+                }
+                if let Some(event) = message.get("event").and_then(Value::as_str).map(str::to_owned) {
                     let _events = process.events.lock().unwrap();
                     if process.stopped.load(Ordering::SeqCst) {
                         break;
@@ -395,7 +399,10 @@ impl NativeManager {
                     if event_count > 120 {
                         break;
                     }
-                    let payload = message.get("payload").cloned().unwrap_or(Value::Null);
+                    let payload = message
+                        .as_object_mut()
+                        .and_then(|map| map.remove("payload"))
+                        .unwrap_or(Value::Null);
                     if event == "task" {
                         let Ok(update) = serde_json::from_value::<TaskUpdate>(payload) else {
                             break;
@@ -407,7 +414,7 @@ impl NativeManager {
                             Err(_) => break,
                         }
                     } else {
-                        process.emit(event, payload);
+                        process.emit(&event, payload);
                     }
                     continue;
                 }
@@ -416,7 +423,10 @@ impl NativeManager {
                 };
                 if let Some(reply) = process.pending.lock().unwrap().remove(&sequence) {
                     let mut result = if message.get("ok").and_then(Value::as_bool) == Some(true) {
-                        Ok(message.get("result").cloned().unwrap_or(Value::Null))
+                        Ok(message
+                            .as_object_mut()
+                            .and_then(|map| map.remove("result"))
+                            .unwrap_or(Value::Null))
                     } else {
                         Err(Error::new(
                             "NATIVE_ERROR",

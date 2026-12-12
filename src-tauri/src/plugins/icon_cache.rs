@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-const CHECK_INTERVAL: Duration = Duration::from_secs(1);
+const CHECK_INTERVAL: Duration = Duration::from_secs(15);
 const MAX_ICON_BYTES: u64 = 1024 * 1024;
 const MAX_CACHE_BYTES: usize = 16 * 1024 * 1024;
 
@@ -103,15 +103,13 @@ impl IconCache {
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         entries.remove(&key);
-        while entries.len() >= 256
-            || entries
-                .values()
-                .filter_map(|entry| entry.data.as_ref())
-                .map(|data| data.len())
-                .sum::<usize>()
-                + data.as_ref().map_or(0, |data| data.len())
-                > MAX_CACHE_BYTES
-        {
+        let incoming_bytes = data.as_ref().map_or(0, |data| data.len());
+        let mut total_bytes: usize = entries
+            .values()
+            .filter_map(|entry| entry.data.as_ref())
+            .map(|data| data.len())
+            .sum();
+        while entries.len() >= 256 || total_bytes + incoming_bytes > MAX_CACHE_BYTES {
             let oldest = entries
                 .iter()
                 .min_by_key(|(_, entry)| entry.checked_at)
@@ -121,7 +119,10 @@ impl IconCache {
                     name: key.name.clone(),
                 });
             if let Some(oldest) = oldest {
-                entries.remove(&oldest);
+                if let Some(removed) = entries.remove(&oldest) {
+                    total_bytes =
+                        total_bytes.saturating_sub(removed.data.as_ref().map_or(0, |d| d.len()));
+                }
             } else {
                 break;
             }

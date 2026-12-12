@@ -78,7 +78,13 @@ fn refresh_inner(app: &AppHandle, force: bool, refresh_unknown: bool) {
     let mut icons = HashMap::new();
     let mut icons_changed = false;
     let mut stamps = super::icon_cache::load(&state.data_dir);
-    stamps.retain(|id, _| entries.iter().any(|entry| entry.command.id == *id));
+    let entry_ids: std::collections::HashSet<&str> = entries
+        .iter()
+        .map(|entry| entry.command.id.as_str())
+        .collect();
+    let before_stamps = stamps.len();
+    stamps.retain(|id, _| entry_ids.contains(id.as_str()));
+    let mut stamps_changed = stamps.len() != before_stamps;
     let mut extracted = 0;
     let started = Instant::now();
     let mut published_at = Instant::now();
@@ -138,6 +144,7 @@ fn refresh_inner(app: &AppHandle, force: bool, refresh_unknown: bool) {
         let icon = super::icon(&entry.path);
         if let Some(icon) = icon {
             stamps.insert(entry.command.id.clone(), stamp);
+            stamps_changed = true;
             if entry.command.icon.as_deref() != Some(icon.as_str()) {
                 icons_changed = true;
                 entry.command.icon = Some(icon.clone().into());
@@ -155,7 +162,7 @@ fn refresh_inner(app: &AppHandle, force: bool, refresh_unknown: bool) {
         crate::host_error!("应用索引缓存保存失败：{error}");
         return;
     }
-    if let Err(error) = super::icon_cache::save(&state.data_dir, &stamps) {
+    if stamps_changed && let Err(error) = super::icon_cache::save(&state.data_dir, &stamps) {
         crate::host_error!("应用图标状态保存失败：{error}");
     }
     crate::host_error!(
