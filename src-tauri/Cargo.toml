@@ -1,6 +1,6 @@
 [package]
 name = "bbar"
-version = "0.3.0"
+version = "0.3.1"
 default-run = "bbar"
 description = "A local-first desktop launcher and plugin host"
 license = "MIT"
