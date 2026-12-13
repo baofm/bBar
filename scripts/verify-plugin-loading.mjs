@@ -17,6 +17,7 @@ await mkdir(data, { recursive: true }); await mkdir(fixture)
 const manifest = {
   schemaVersion: 2, id: 'test.plugin-loading', name: '插件加载验收', version: '1.0.0',
   engines: { bbar: '>=0.1.0-alpha.49, <1.0.0', api: '2' }, main: 'index.html', icon: 'icon.svg',
+  permissions: ['windows:create'],
   features: [{ code: 'open', title: '插件加载验收', instructions: [
     { id: 'open', label: '加载演示', trigger: { type: 'command' } },
     { id: 'alternate', label: '备用入口', trigger: { type: 'command' } },
@@ -36,6 +37,12 @@ await writeFile(join(fixture, 'bbar.json'), JSON.stringify(manifest))
 await writeFile(join(fixture, 'icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#398cd6"/><path d="M16 18h32v8H28v8h16v8H28v10H16z" fill="white"/></svg>')
 await writeFile(join(fixture, 'index.html'), '<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;padding:28px;background:#262626;color:#eee;font:16px sans-serif}</style></head><body><h1>正在初始化测试内容</h1><script src="app.js"></script></body></html>')
 await writeFile(join(fixture, 'app.js'), gatedScript)
+await writeFile(join(fixture, 'child.html'), '<!doctype html><body><script src="child.js"></script></body>')
+await writeFile(join(fixture, 'child.js'), `
+window.shows = 0;
+bbar.onReady(() => new Promise(resolve => { window.finishOpening = resolve }));
+bbar.onShow(() => { window.shows++ });
+`)
 const legacyFixture = join(root, 'legacy-plugin')
 await mkdir(legacyFixture)
 const legacyManifest = {
@@ -212,15 +219,67 @@ try {
   assert.equal((await session(detachedToken)).visible, false)
   await detachedPage.evaluate('finishOpening()')
   await until(async () => { const state = await session(detachedToken); return state.visible && state.runtime.state === 'ready' }, '独立窗口首次呈现')
+  const childTitle = '全屏测试 · 子窗口'
+  const createChild = async (visible = true) => {
+    const child = await detachedPage.evaluate(`bbar.windows.create({page:'child.html', visible:${visible}, options:{title:'${childTitle}',width:720,height:450,decorations:false,fullscreen:true}})`)
+    const page = await connection(await until(async () => (await discover()).find(t => t.url.includes(child.id.slice(7))), '全屏子页面'))
+    await until(() => page.evaluate('typeof finishOpening === "function"'), '全屏子窗口初始化等待')
+    return { page, token: child.id, action: action => detachedPage.evaluate(`bbar.windows.action('${child.id}', '${action}')`) }
+  }
+  const child = await createChild()
+  await child.action('focus')
+  await child.action('show')
+  assert.equal((await session(child.token)).visible, false, '提前聚焦或显示不能暴露空窗')
+  await child.page.evaluate('finishOpening()')
+  await until(async () => (await session(child.token)).runtime.state === 'ready', '全屏子页面就绪')
+  assert.equal((await session(child.token)).visible, false, '还未绘制内容时保持隐藏')
+  const contentAt = await child.page.evaluate('document.body.textContent = "Fullscreen"; Date.now()')
+  await until(() => child.page.evaluate('shows === 1 && document.hasFocus()'), '绘制后显示并聚焦全屏子窗口')
+  const fullscreen = await child.page.evaluate('bbar.windows.current()')
+  assert.ok(fullscreen.visible && fullscreen.focused && fullscreen.fullscreen && fullscreen.ready)
+  const firstPaint = await child.page.evaluate('performance.timeOrigin + performance.getEntriesByName("first-contentful-paint")[0].startTime')
+  assert.ok(await child.page.evaluate('Math.abs(innerWidth - screen.width) <= 1 && Math.abs(innerHeight - screen.height) <= 1'))
   await pause(60)
   await writeFile(observerStop, '')
   await until(() => observer.exitCode !== null, '窗口观察结束')
   assert.equal(observer.exitCode, 0)
   const frames = JSON.parse((await readFile(observerLog, 'utf8')).replace(/^\uFEFF/, ''))
-  const visibleHeights = frames.flatMap(f => f.Windows.filter(w => w.Title.includes(' · ') && w.Visible).map(w => w.Height))
+  const visibleHeights = frames.flatMap(f => f.Windows.filter(w => w.Title.includes(' · ') && w.Title !== childTitle && w.Visible).map(w => w.Height))
   assert.ok(visibleHeights.length)
   assert.deepEqual([...new Set(visibleHeights)], [480])
   check('自动分离仍等待就绪后首次显示，原生窗口首次可见即为插件指定高度', { visibleHeights })
+  const visibleFrames = frames.filter(f => f.Windows.some(w => w.Title === childTitle && w.Visible))
+  assert.ok(visibleFrames.length && visibleFrames[0].At >= contentAt)
+  assert.ok(visibleFrames[0].At >= Math.floor(firstPaint), '首次可见不能早于内容绘制')
+  for (const frame of visibleFrames) {
+    const { Width, Height } = frame.Windows.find(w => w.Title === childTitle && w.Visible)
+    assert.equal(Width, fullscreen.width)
+    assert.equal(Height, fullscreen.height)
+  }
+  await child.page.evaluate(`bbar.windows.update('${child.token}', {fullscreen:false})`)
+  // Fractional scaling can round the physical client area and CSS viewport differently.
+  await until(() => child.page.evaluate('Math.abs(innerWidth - 720) <= 1 && Math.abs(innerHeight - 450) <= 1'), '退出全屏恢复原始尺寸')
+  await child.action('close')
+  check('全屏子窗口等到绘制后才显示，提前聚焦不暴露空窗，退出全屏恢复尺寸', {
+    fullscreen, paintToVisibleMs: visibleFrames[0].At - Math.floor(firstPaint),
+  })
+
+  const hidden = await createChild()
+  await hidden.action('focus')
+  await hidden.action('hide')
+  await hidden.page.evaluate('document.body.textContent = "Hidden"; finishOpening()')
+  await until(async () => (await session(hidden.token)).runtime.state === 'ready', '隐藏子页面就绪')
+  assert.equal((await session(hidden.token)).visible, false)
+  const empty = await createChild(false)
+  await empty.page.evaluate('finishOpening()')
+  await until(async () => (await session(empty.token)).runtime.state === 'ready', '空白子页面就绪')
+  await empty.action('focus')
+  assert.equal((await session(empty.token)).visible, false, '就绪后立即聚焦也需要等待首帧')
+  await until(async () => (await session(empty.token)).visible, '空页面超时后仍可显示', 3000)
+  assert.equal(await hidden.page.evaluate('shows'), 0, '迟到的首帧或超时不能重新显示已隐藏的窗口')
+  await hidden.action('close')
+  await empty.action('close')
+  check('加载期间取消显示生效，空白全屏页面可以在超时后打开')
   report.status = 'passed'
 } catch (error) {
   report.status = 'failed'; report.error = error.stack; console.error(error); process.exitCode = 1

@@ -11,11 +11,84 @@ use tauri::{
 pub struct WindowState {
     pub(super) transition: Mutex<()>,
     reasons: Mutex<HashMap<String, HashMap<String, usize>>>,
-    // A detached window stays hidden until its shell and plugin have their final first layout.
-    pending_detached: Mutex<HashMap<String, bool>>,
+    // Keep native windows hidden until their child WebViews can fill the client area.
+    pending: Mutex<HashMap<String, PendingWindow>>,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum InitialVisibility {
+    Hidden,
+    Minimized,
+    Show,
+    #[default]
+    Focus,
+}
+
+#[derive(Default)]
+struct PendingWindow {
+    shell_ready: bool,
+    visibility: InitialVisibility,
+    maximized: bool,
+    #[cfg(windows)]
+    paint_token: Option<String>,
+}
+
+impl PendingWindow {
+    fn custom(visible: bool, focus: bool) -> Self {
+        Self {
+            // Custom windows have no separate host toolbar to wait for.
+            shell_ready: true,
+            visibility: if !visible {
+                InitialVisibility::Hidden
+            } else if focus {
+                InitialVisibility::Focus
+            } else {
+                InitialVisibility::Show
+            },
+            ..Self::default()
+        }
+    }
+
+    fn apply(&mut self, action: &str) -> bool {
+        use InitialVisibility::*;
+        match action {
+            "focus" => self.visibility = Focus,
+            "show" => {
+                if self.visibility != Focus {
+                    self.visibility = Show;
+                }
+            }
+            "hide" => self.visibility = Hidden,
+            "minimize" => self.visibility = Minimized,
+            "maximize" | "restore" => {
+                self.maximized = action == "maximize";
+                if self.visibility == Minimized {
+                    self.visibility = Show;
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
 }
 
 impl WindowState {
+    pub(super) fn prepare_custom(&self, label: &str, visible: bool, focus: bool) {
+        self.pending
+            .lock()
+            .unwrap()
+            .insert(label.into(), PendingWindow::custom(visible, focus));
+    }
+
+    // Called under transition, including for a parent's immediate focus after create.
+    pub(super) fn defer_action(&self, label: &str, action: &str) -> bool {
+        self.pending
+            .lock()
+            .unwrap()
+            .get_mut(label)
+            .is_some_and(|pending| pending.apply(action))
+    }
+
     pub fn blocked(&self, window: &str) -> bool {
         self.reasons
             .lock()
@@ -273,7 +346,7 @@ pub(super) fn leave_locked(app: &AppHandle, token: &str, notify: bool) -> Result
         return Ok(());
     }
     if active.window_label != "main" {
-        return hide(app, token);
+        return hide_locked(app, token);
     }
     let terminate = state
         .store
@@ -387,14 +460,13 @@ fn show_ready_locked(app: &AppHandle, token: &str) -> Result<()> {
             }
         }
         super::resize(app, height)?;
+    } else if state_pending(app, &label) {
+        return present_pending_locked(app, &label);
     } else {
         layout(app, &label)?;
     }
     if let Some(page) = app.get_webview(token) {
         page.show().map_err(|e| e.to_string())?;
-    }
-    if label != "main" {
-        present_detached_locked(app, &label)?;
     }
     Ok(())
 }
@@ -434,27 +506,21 @@ pub async fn plugin_window_ready(app: AppHandle, webview: Webview) -> Result<()>
     let state = app.state::<AppState>();
     let _transition = state.window_state.transition.lock().unwrap();
     let label = webview.window().label().to_string();
-    if let Some(ready) = state
-        .window_state
-        .pending_detached
-        .lock()
-        .unwrap()
-        .get_mut(&label)
-    {
-        *ready = true;
+    if let Some(pending) = state.window_state.pending.lock().unwrap().get_mut(&label) {
+        pending.shell_ready = true;
     }
-    present_detached_locked(&app, &label)
+    present_pending_locked(&app, &label)
 }
 
-fn present_detached_locked(app: &AppHandle, label: &str) -> Result<()> {
+fn present_pending_locked(app: &AppHandle, label: &str) -> Result<()> {
     let state = app.state::<AppState>();
-    if state
+    if !state
         .window_state
-        .pending_detached
+        .pending
         .lock()
         .unwrap()
         .get(label)
-        != Some(&true)
+        .is_some_and(|pending| pending.shell_ready)
     {
         return Ok(());
     }
@@ -469,6 +535,10 @@ fn present_detached_locked(app: &AppHandle, label: &str) -> Result<()> {
         return Ok(());
     };
     let failed = active.health.state == runtime::RuntimeStatus::Failed;
+    // Only a detached shell has a host error page. A failed custom child has no content.
+    if failed && active.instance.parent_token.is_some() {
+        return Ok(());
+    }
     if !failed
         && (active.health.state != runtime::RuntimeStatus::Ready
             || !active.instance.initialized
@@ -479,17 +549,111 @@ fn present_detached_locked(app: &AppHandle, label: &str) -> Result<()> {
     }
     let window = app.get_window(label).ok_or("插件窗口已关闭")?;
     layout(app, label)?;
-    if !failed && let Some(page) = app.get_webview(&token) {
+    if !failed {
+        let page = app.get_webview(&token).ok_or("插件页面已关闭")?;
         page.show().map_err(|e| e.to_string())?;
+        #[cfg(windows)]
+        if window.is_fullscreen().map_err(|e| e.to_string())? && wait_for_first_paint(&page, label)
+        {
+            return Ok(());
+        }
     }
-    window.show().map_err(|e| e.to_string())?;
-    window.set_focus().map_err(|e| e.to_string())?;
-    state
-        .window_state
-        .pending_detached
+    reveal_locked(&window, &token)
+}
+
+// WebView2 can paint with its controller visible inside a hidden HWND. Initialization
+// can finish well before Chromium composites the first full-screen frame.
+#[cfg(windows)]
+fn wait_for_first_paint(page: &Webview, label: &str) -> bool {
+    let app = page.app_handle().clone();
+    let token = page.label().to_string();
+    {
+        let state = app.state::<AppState>();
+        let mut windows = state.window_state.pending.lock().unwrap();
+        let Some(pending) = windows.get_mut(label) else {
+            return false;
+        };
+        // Even an initially hidden child may be focused by its parent on "ready".
+        if pending.paint_token.as_ref() == Some(&token) {
+            return true;
+        }
+        pending.paint_token = Some(token.clone());
+    }
+    if page.eval(include_str!("first_paint.js")).is_err() {
+        return false;
+    }
+    // An empty document or a suspended renderer may never report a paint.
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        if let Err(error) = first_paint(&app, &token) {
+            crate::host_error!("显示全屏插件窗口失败：{error}");
+        }
+    });
+    true
+}
+
+#[cfg(windows)]
+pub fn first_paint(app: &AppHandle, token: &str) -> Result<()> {
+    let state = app.state::<AppState>();
+    let _transition = state.window_state.transition.lock().unwrap();
+    // Both the page callback and timeout are scoped to the original session. A
+    // late callback must never reveal a replacement page or re-show a hidden one.
+    let label = state
+        .active
         .lock()
         .unwrap()
-        .remove(label);
+        .get(token)
+        .filter(|active| !active.cancellation.is_cancelled())
+        .map(|active| active.window_label.clone());
+    let Some(label) = label else { return Ok(()) };
+    let waiting = state
+        .window_state
+        .pending
+        .lock()
+        .unwrap()
+        .get(&label)
+        .is_some_and(|pending| pending.paint_token.as_deref() == Some(token));
+    if waiting && let Some(window) = app.get_window(&label) {
+        reveal_locked(&window, token)?;
+    }
+    Ok(())
+}
+
+fn reveal_locked(window: &Window, token: &str) -> Result<()> {
+    let app = window.app_handle();
+    let label = window.label();
+    let state = app.state::<AppState>();
+    let Some(pending) = state.window_state.pending.lock().unwrap().remove(label) else {
+        return Ok(());
+    };
+    if pending.visibility == InitialVisibility::Hidden {
+        return Ok(());
+    }
+    if pending.maximized {
+        window.maximize().map_err(|e| e.to_string())?;
+    }
+    window.show().map_err(|e| e.to_string())?;
+    match pending.visibility {
+        InitialVisibility::Focus => {
+            window.set_focus().map_err(|e| e.to_string())?;
+            // Foreground activation alone doesn't give WebView2 keyboard focus.
+            // A visible detached toolbar retains control of its own input focus.
+            let focus_page = state
+                .active
+                .lock()
+                .unwrap()
+                .get(token)
+                .is_some_and(|active| {
+                    active.instance.parent_token.is_some()
+                        || !active.instance.detached_toolbar_visible
+                });
+            if focus_page && let Some(page) = app.get_webview(token) {
+                page.set_focus().map_err(|e| e.to_string())?;
+            }
+        }
+        InitialVisibility::Minimized => window.minimize().map_err(|e| e.to_string())?,
+        _ => {}
+    }
     refresh_visibility(app, label);
     changed(app);
     Ok(())
@@ -498,7 +662,7 @@ fn present_detached_locked(app: &AppHandle, label: &str) -> Result<()> {
 fn state_pending(app: &AppHandle, label: &str) -> bool {
     app.state::<AppState>()
         .window_state
-        .pending_detached
+        .pending
         .lock()
         .unwrap()
         .contains_key(label)
@@ -515,7 +679,7 @@ pub fn present_failed(app: &AppHandle, token: &str) {
         .map(|active| active.window_label.clone());
     if let Some(label) = label {
         let _ = present_attached_shell_locked(app, token);
-        let _ = present_detached_locked(app, &label);
+        let _ = present_pending_locked(app, &label);
     }
 }
 
@@ -1064,7 +1228,7 @@ pub(super) fn detach_locked(app: &AppHandle, token: &str) -> Result<PluginSessio
         page.eval("window.__BBAR_DETACHED__ = true;window.__bbarWindowType?.('detached');window.__bbarDetach?.()")
             .map_err(|e| e.to_string()),
         layout(app, &window_label),
-        present_detached_locked(app, &window_label),
+        present_pending_locked(app, &window_label),
     ] {
         if let Err(error) = result { failures.push(error); }
     }
@@ -1131,10 +1295,10 @@ pub(super) fn create_detached_window(
     }
     state
         .window_state
-        .pending_detached
+        .pending
         .lock()
         .unwrap()
-        .insert(window_label.into(), false);
+        .insert(window_label.into(), PendingWindow::default());
     let shell = destination
         .add_child(
             WebviewBuilder::new(
@@ -1411,8 +1575,12 @@ pub(super) fn focus_existing(app: &AppHandle, token: &str) -> Result<()> {
         review_locked(app, token, false)?;
     }
     let window = window_for(app, token)?;
-    if state_pending(app, window.label()) {
-        return present_detached_locked(app, window.label());
+    if app
+        .state::<AppState>()
+        .window_state
+        .defer_action(window.label(), "focus")
+    {
+        return Ok(());
     }
     if window.label() == "main" {
         super::show(app)?;
@@ -1430,9 +1598,21 @@ pub(super) fn focus_existing(app: &AppHandle, token: &str) -> Result<()> {
 }
 
 pub fn hide(app: &AppHandle, token: &str) -> Result<()> {
+    let state = app.state::<AppState>();
+    let _transition = state.window_state.transition.lock().unwrap();
+    hide_locked(app, token)
+}
+
+fn hide_locked(app: &AppHandle, token: &str) -> Result<()> {
     let window = window_for(app, token)?;
     if window.label() == "main" {
         super::hide(app)
+    } else if app
+        .state::<AppState>()
+        .window_state
+        .defer_action(window.label(), "minimize")
+    {
+        Ok(())
     } else {
         window.minimize().map_err(|e| e.to_string())?;
         visibility(app, window.label(), false);
@@ -1718,7 +1898,7 @@ pub fn on_window_event(window: &Window, event: &tauri::WindowEvent) {
         tauri::WindowEvent::Destroyed => {
             app.state::<AppState>()
                 .window_state
-                .pending_detached
+                .pending
                 .lock()
                 .unwrap()
                 .remove(label);

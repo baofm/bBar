@@ -213,13 +213,10 @@ fn create(app: &AppHandle, caller: &str, payload: Value) -> Result<Value> {
             return Err(error.into());
         }
     };
-    if options.visible {
-        window.show().map_err(io)?;
-    }
-    if options.visible && options.focus {
-        window.set_focus().map_err(io)?;
-    }
-    super::sessions::refresh_visibility(app, &label);
+    // The transition lock also guards show_ready, so registration precedes first display.
+    state
+        .window_state
+        .prepare_custom(&label, options.visible, options.focus);
     info(
         app,
         &session.token,
@@ -317,6 +314,15 @@ pub fn request(app: &AppHandle, caller: &str, method: &str, payload: Value) -> R
                 .and_then(Value::as_str)
                 .ok_or_else(|| Error::invalid("缺少窗口操作"))?;
             let window = super::sessions::window_for(app, &token)?;
+            if active.window_label != "main" && action != "close" {
+                let _transition = state.window_state.transition.lock().unwrap();
+                if state
+                    .window_state
+                    .defer_action(&active.window_label, action)
+                {
+                    return Ok(Value::Null);
+                }
+            }
             match action {
                 "close" => super::sessions::close(app, &token, true)?,
                 "focus" => super::sessions::focus(app, &token)?,

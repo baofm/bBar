@@ -2587,6 +2587,11 @@ async fn plugin_request(
             state.dynamic_search.respond(webview.label(), payload)?;
             return Ok(Value::Null);
         }
+        #[cfg(windows)]
+        "runtime.firstPaint" => {
+            windows::sessions::first_paint(&app, webview.label())?;
+            return Ok(Value::Null);
+        }
         "runtime.initialized" => {
             let record = installed_plugin(&state, &active.plugin_id)?;
             if crate::node_runtime::is_node(&record) {
