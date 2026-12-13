@@ -92,7 +92,8 @@ const launcherObserver = new ResizeObserver(([entry]) => {
 })
 
 const inputVisible = computed(() => view.value === 'home' || pluginRuntime.value?.state === 'ready' && pluginState.value?.runtime.state === 'ready' && pluginState.value.subInputVisible)
-const pluginTransitionBusy = computed(() => ['reload:', 'restart:', 'rollback:'].some(prefix => busy.value?.startsWith(prefix)))
+const pluginTransitionBusy = computed(() => busy.value?.startsWith('reload:') ?? false)
+const showPluginIcon = computed(() => pluginRuntime.value?.state === 'ready' && busy.value !== `reload:${pluginSession.value?.token}`)
 const activePlugin = computed(() => snapshot.value?.plugins.find(plugin => plugin.id === pluginSession.value?.id))
 const pluginInstructionLabel = computed(() => pluginState.value?.instructionLabel || pluginSession.value?.featureTitle || '')
 const pinned = computed(() => new Set(snapshot.value?.pinnedIds || []))
@@ -810,6 +811,8 @@ function acceptPluginRuntime(state: PluginRuntimeState) {
 }
 
 async function syncPluginRuntime(token: string, restoreInput: boolean) {
+  // Reload broadcasts sessions-changed between closing the old page and creating its replacement.
+  if (busy.value === `reload:${token}`) return
   const pending = pendingPluginSession.value
   if (pending && pending.session.token !== token) return
   const request = ++sessionRequestRevision
@@ -870,23 +873,25 @@ async function recoverPluginRuntime(session: PluginSession) {
 }
 
 async function reloadCurrentPlugin() {
-  if (!pluginSession.value) return
+  const session = pluginSession.value
+  if (!session) return
   if (activePlugin.value?.sourceType === 'directory') {
     await action('reload-development', async () => {
       await acceptPluginSession(await invoke<PluginSession>('open_settings', { destination: { page: 'plugins', pluginId: activePlugin.value!.id, action: 'reload' } }))
     })
     return
   }
-  await action('reload-page', async () => {
-    const session = await invoke<PluginSession | null>('session_action', { token: pluginSession.value!.token, action: 'reload' })
-    if (session) await acceptPluginSession(session)
-  })
+  await reloadPluginSession(session)
 }
 
-async function restartPlugin() {
-  const session = pluginSession.value
-  if (!session || pluginRuntime.value?.state !== 'failed') return
-  await action(`restart:${session.id}`, async () => {
+async function reloadPluginSession(session: PluginSession) {
+  await action(`reload:${session.token}`, async () => {
+    if (pluginInputTimeout !== undefined) {
+      clearTimeout(pluginInputTimeout)
+      pluginInputTimeout = undefined
+      await invoke('set_session_input', { token: session.token, value: pluginQuery.value })
+    }
+    sessionRequestRevision += 1
     settingsDiagnostics.value = undefined
     try {
       const replacement = await invoke<PluginSession | null>('session_action', { token: session.token, action: 'reload' })
@@ -1275,7 +1280,10 @@ watch(() => snapshot.value?.settings.macosTransparency, value => { if (value !==
         <span v-if="view === 'plugin' && activePlugin" class="header-divider" />
         <button class="brand-button" :title="view === 'plugin' ? `${pluginSession?.name} · 设置` : 'bBar · 设置'" aria-label="打开 bBar 设置" :disabled="!snapshot || (!!busy && busy !== 'settings') || capturingInput" @click="navigate('settings')">
           <PluginStatusIcon v-if="view === 'plugin'" :loading="pluginRuntime?.state === 'loading'" :animation="snapshot?.settings.pluginLoadingAnimation">
-            <CommandIcon kind="plugin" :icon="pluginState?.icon ?? activePlugin?.icon" />
+            <Transition name="plugin-icon">
+              <CommandIcon v-if="showPluginIcon" kind="plugin" :icon="pluginState?.icon ?? activePlugin?.icon" />
+              <BrandMark v-else />
+            </Transition>
             <span v-if="pluginRuntime?.state === 'loading'" class="sr-only" role="status">{{ pluginSession?.name }}正在加载</span>
           </PluginStatusIcon>
           <BrandMark v-else />
@@ -1333,7 +1341,7 @@ watch(() => snapshot.value?.settings.macosTransparency, value => { if (value !==
 
     <main v-else-if="view === 'plugin'" class="plugin-viewport" :aria-label="pluginInstructionLabel">
       <section v-if="settingsDiagnostics" class="session-diagnostics"><div class="page-heading"><h1>设置日志</h1><button class="button secondary" @click="settingsDiagnostics = undefined">返回</button></div><pre>{{ settingsDiagnostics.join('\n') || '暂无日志' }}</pre></section>
-      <PluginRuntimePanel v-else-if="pluginSession && pluginRuntime?.state === 'failed'" :session="pluginSession" :runtime="pluginRuntime" :busy="!!busy" @restart="restartPlugin" @logs="openPluginLogs" @history="openPluginDetails('history')" @back="navigate('home')" />
+      <PluginRuntimePanel v-else-if="pluginSession && pluginRuntime?.state === 'failed'" :session="pluginSession" :runtime="pluginRuntime" :busy="!!busy" @restart="reloadPluginSession(pluginSession)" @logs="openPluginLogs" @history="openPluginDetails('history')" @back="navigate('home')" />
       <span v-else-if="pluginRuntime?.state === 'ready'" class="sr-only">{{ pluginInstructionLabel }} 已打开</span>
     </main>
 

@@ -7,6 +7,15 @@
   to { opacity: 1; }
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  /* Crossfade only on readiness. Reload restores the bBar mark immediately. */
+  .command-icon.plugin-icon-enter-active, .brand-mark.plugin-icon-leave-active { transition: opacity 120ms ease-in-out; }
+  .command-icon.plugin-icon-enter-from, .brand-mark.plugin-icon-leave-to { opacity: 0; }
+  /* The plugin input replaces the spacer as soon as it can receive keystrokes. */
+  .plugin-open > .topbar > .search-field { animation: plugin-input-reveal 140ms ease-out; }
+  @keyframes plugin-input-reveal { from { opacity: .35; } to { opacity: 1; } }
+}
+
 .sidebar nav > button { isolation: isolate; }
 .nav-highlight { position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--nav-selected-background); box-shadow: inset 0 0 0 1px var(--selection-line); pointer-events: none; opacity: 0; transition: opacity 140ms ease; }
 .nav-highlight.visible { opacity: 1; }

@@ -62,7 +62,7 @@ db.prepare('INSERT INTO plugins VALUES(?,?,?,?,?)').run(legacyManifest.id, JSON.
 db.prepare('INSERT INTO settings VALUES(1,?)').run(JSON.stringify({ theme: 'dark', shortcut: 'Ctrl+Alt+Shift+F10', hideOnBlur: false, launchAtLogin: false, superPanel: { masterEnabled: false } }))
 db.close()
 const host = spawn(executable, [], { windowsHide: true, env: { ...process.env, BBAR_DATA_DIR: data, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=0' }, stdio: ['ignore', 'pipe', 'pipe'] })
-let output = '', main, observer
+let output = '', main, observer, brandSource
 host.stdout.on('data', b => output += b); host.stderr.on('data', b => output += b)
 const connections = [], report = { build, startedAt: new Date().toISOString(), checks: [] }
 const discover = () => targets([data, join(process.env.LOCALAPPDATA, build.identifier)])
@@ -89,8 +89,19 @@ async function loading(token, animation = 'orbit') {
   assert.equal((await session(token)).runtime.state, 'loading')
   assert.equal(await main.evaluate('!!document.querySelector(".plugin-runtime-panel")'), false)
   await until(() => main.evaluate(`document.querySelector('.plugin-status-icon')?.dataset.animation === ${JSON.stringify(animation)}`), '加载效果同步')
-  const icon = await main.evaluate(`(()=>{const el=document.querySelector('.plugin-status-icon');const motion=el.querySelector('.plugin-loading-motion');return {source:el.querySelector('img')?.src,animation:getComputedStyle(motion).animationName,width:el.offsetWidth,height:el.offsetHeight,iconTransform:getComputedStyle(el.querySelector('.command-icon')).transform,time:motion.getAnimations()[0].currentTime}})()`)
-  assert.ok(icon.source.startsWith('data:image/')); assert.ok(icon.animation.startsWith(`plugin-${animation}`)); assert.equal(icon.width, 44); assert.equal(icon.height, 44); assert.equal(icon.iconTransform, 'none')
+  const icon = await main.evaluate(`(() => {
+    const el = document.querySelector('.plugin-status-icon')
+    const motion = el.querySelector('.plugin-loading-motion')
+    const brand = el.querySelector('.brand-mark')
+    return {
+      source: brand.querySelector('img').src, hasPlugin: !!el.querySelector('.command-icon'),
+      animation: getComputedStyle(motion).animationName, time: motion.getAnimations()[0].currentTime,
+      width: brand.offsetWidth, height: brand.offsetHeight, iconTransform: getComputedStyle(brand).transform,
+    }
+  })()`)
+  assert.equal(icon.source, brandSource, '等待时保留首页的 bBar 图标')
+  assert.equal(icon.hasPlugin, false, '插件未就绪时右侧不显示插件图标')
+  assert.ok(icon.animation.startsWith(`plugin-${animation}`)); assert.equal(icon.width, 44); assert.equal(icon.height, 44); assert.equal(icon.iconTransform, 'none')
   await pause(120)
   assert.ok(await main.evaluate(`document.querySelector('.plugin-loading-motion').getAnimations()[0].currentTime`) > icon.time)
   const dimensions = await page.evaluate('opening')
@@ -104,15 +115,39 @@ async function finish(token, page) {
   await until(() => main.evaluate('innerHeight === 480 && !!document.querySelector(".plugin-status-icon:not(.is-loading)") && !document.querySelector(".plugin-loading-effect")'), '展开且加载效果淡出')
   await until(() => page.evaluate('opening.enteredHeight === 416'), '插件进入时尺寸正确')
   await until(() => main.evaluate('!document.querySelector(".brand-button").disabled'), '打开操作完成')
+  await until(() => main.evaluate('!document.querySelector(".brand-button .brand-mark") && !!document.querySelector(".plugin-status-icon .command-icon img")'), '就绪后切换为插件图标')
+  const source = await main.evaluate('document.querySelector(".plugin-status-icon .command-icon img").src')
+  assert.ok(source.startsWith('data:image/') && source !== brandSource)
+  assert.equal(source, await main.evaluate('document.querySelector(".plugin-capsule .command-icon img").src'), '右侧显示当前插件图标')
 }
 try {
   main = await connection(await until(async () => (await discover()).find(t => t.type === 'page' && !t.url.includes('window=') && !t.url.includes('bbar-plugin.')), '主窗口'))
   await until(() => main.evaluate('!!document.querySelector(".launcher-body")'), '宿主就绪')
+  brandSource = await main.evaluate('document.querySelector(".brand-button .brand-mark img").src')
   await main.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] })
   assert.equal((await main.invoke('get_snapshot')).settings.pluginLoadingAnimation, 'orbit')
   const shown = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', resolve('scripts/window-test-native.ps1'), '-ProcessId', String(host.pid), '-Action', 'show-main', '-FunctionKey', '10'], { windowsHide: true, encoding: 'utf8' })
   assert.equal(shown.status, 0, shown.stderr)
   await main.invoke('set_plugin_runtime_settings', { id: manifest.id, settings: { autoDetach: false, terminateOnExit: false, runAtStartup: false, allowSearchPush: false } })
+  // Start before the icon mounts so an instant first frame cannot pass as a fade-in.
+  await main.evaluate(`(() => {
+    const trace = window.loadingMotion = { enter: [], leave: [], input: [], icon: [] }
+    function sample() {
+      const effect = document.querySelector('.plugin-loading-effect')
+      if (effect) {
+        const loading = effect.parentElement.classList.contains('is-loading')
+        const opacity = Number(getComputedStyle(effect).opacity)
+        const values = loading ? trace.enter : trace.leave
+        if (values.at(-1) !== opacity) values.push(opacity)
+        const input = document.querySelector('.plugin-open .search-field')
+        if (!loading && input && !input.querySelector('input').disabled) trace.input.push(Number(getComputedStyle(input).opacity))
+        const plugin = effect.parentElement.querySelector('.command-icon')
+        if (plugin) trace.icon.push({ loading, opacity: Number(getComputedStyle(plugin).opacity) })
+      }
+      trace.frame = requestAnimationFrame(sample)
+    }
+    sample()
+  })()`)
   const token = await open(), page = await loading(token)
   await main.invoke('session_action', { token, action: 'review' })
   await main.invoke('resize_window', { height: 560 })
@@ -124,8 +159,15 @@ try {
   capture('loading-light')
   await main.evaluate(`document.documentElement.dataset.theme='dark'`)
   await finish(token, page)
+  const motion = await main.evaluate('cancelAnimationFrame(loadingMotion.frame); loadingMotion')
+  const intermediate = value => value > 0 && value < 1
+  assert.equal(motion.enter[0], 0, '首次挂载从透明开始')
+  assert.ok(motion.enter.some(intermediate) && motion.enter.at(-1) === 1, '等待期间逐渐显示')
+  assert.ok(motion.leave.some(intermediate) && motion.leave.every((v, i) => !i || v <= motion.leave[i - 1]), '就绪后平滑淡出')
+  assert.ok(motion.input.some(intermediate), '加载效果淡出时输入框已可用且正在淡入')
+  assert.ok(!motion.icon.some(frame => frame.loading) && motion.icon.some(frame => intermediate(frame.opacity)), '仅在就绪后淡入插件图标')
   capture('ready')
-  check('旧配置默认细环追光，首次打开仅显示顶部栏加载动画，就绪后淡出并按最终尺寸显示内容')
+  check('旧配置默认细环追光，首次加载时顶部栏动效淡入，就绪后与输入框交替淡出淡入', motion)
 
   await main.invoke('session_action', { token, action: 'back' })
   await until(() => main.evaluate('!!document.querySelector(".launcher-body") && innerHeight > 64'), '返回搜索恢复高度')
@@ -151,14 +193,29 @@ try {
   const failedToken = await open()
   await until(() => main.evaluate('innerHeight >= 420 && !!document.querySelector(".plugin-runtime-panel") && !document.querySelector(".plugin-status-icon.is-loading")'), '失败时展开故障页')
   assert.equal((await session(failedToken)).runtime.state, 'failed')
+  assert.equal(await main.evaluate('document.querySelector(".plugin-status-icon .brand-mark img")?.src'), brandSource, '初始化失败时保留 bBar 图标')
   capture('failed')
   await writeFile(join(fixture, 'app.js'), gatedScript)
   await main.evaluate(`document.querySelector('.plugin-runtime-actions .primary').click()`)
   const replacement = await until(async () => (await main.invoke('get_sessions')).find(p => p.session.id === manifest.id && p.session.token !== failedToken), '重新加载新会话')
   const replacementPage = await loading(replacement.session.token)
+  assert.equal(await main.evaluate('document.querySelector(".toast-message.error")?.textContent ?? ""'), '', '重试期间不应误报旧页面已关闭')
   await finish(replacement.session.token, replacementPage)
   check('初始化失败展开可操作故障页，重新加载后恢复顶部栏等待并成功进入')
-  await main.invoke('session_action', { token: replacement.session.token, action: 'close' })
+
+  await main.evaluate(`(() => {
+    const input = document.querySelector('.search-field input')
+    input.value = '保留输入'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    document.querySelector('[aria-label="重载当前插件"]').click()
+  })()`)
+  const reloaded = await until(async () => (await main.invoke('get_sessions')).find(p => p.session.id === manifest.id && p.session.token !== replacement.session.token), '顶部栏重载新会话')
+  const reloadedPage = await loading(reloaded.session.token)
+  await finish(reloaded.session.token, reloadedPage)
+  assert.equal(await main.evaluate('document.querySelector(".toast-message.error")?.textContent ?? ""'), '', '重载期间不应误报旧页面已关闭')
+  assert.equal(await main.evaluate('document.querySelector(".search-field input").value'), '保留输入')
+  check('输入后立即重载，加载过渡没有错误提示且保留最新输入')
+  await main.invoke('session_action', { token: reloaded.session.token, action: 'close' })
 
   await main.invoke('set_plugin_runtime_settings', { id: legacyManifest.id, settings: { autoDetach: false, terminateOnExit: false, runAtStartup: false, allowSearchPush: false } })
   for (const feature of legacyManifest.features) {
