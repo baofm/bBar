@@ -1939,34 +1939,56 @@ pub fn on_window_event(window: &Window, event: &tauri::WindowEvent) {
 pub(super) fn hide_after_blur(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        let state = app.state::<AppState>();
-        if state.window_state.blocked("main")
-            || state.dialog_open.load(std::sync::atomic::Ordering::SeqCst)
-            || state
-                .active
-                .lock()
-                .unwrap()
+        #[cfg(windows)]
+        let mut prompt = super::focus::PromptWait::default();
+        loop {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            let state = app.state::<AppState>();
+            if state.window_state.blocked("main")
+                || state.dialog_open.load(std::sync::atomic::Ordering::SeqCst)
+                || !state.store.lock().unwrap().settings.hide_on_blur
+            {
+                return;
+            }
+            let Some(window) = app
+                .get_window("main")
+                .filter(|w| w.is_visible().unwrap_or(false))
+            else {
+                return;
+            };
+            let active = state.active.lock().unwrap();
+            if active
                 .values()
-                .any(|active| active.window_label == "main" && active.debugging)
-            || !state.store.lock().unwrap().settings.hide_on_blur
-        {
-            return;
-        }
-        if app.get_window("main").is_some_and(|window| {
-            if !window.is_visible().unwrap_or(false) {
-                return false;
+                .any(|page| page.window_label == "main" && page.debugging)
+            {
+                return;
             }
             #[cfg(windows)]
-            {
-                super::focus::outside_launcher(&window)
+            let session = active
+                .iter()
+                .find(|(_, page)| {
+                    page.window_label == "main"
+                        && !page.instance.background
+                        && page.permissions.iter().any(|p| p == "native:run")
+                })
+                .map(|(token, _)| token.clone());
+            drop(active);
+            #[cfg(windows)]
+            match prompt.check(
+                super::focus::outside_launcher(&window),
+                session,
+                super::focus::firewall_prompt,
+            ) {
+                super::focus::Blur::Keep => return,
+                super::focus::Blur::Wait => continue,
+                super::focus::Blur::Hide => {}
             }
             #[cfg(not(windows))]
-            {
-                window.is_focused().is_ok_and(|focused| !focused)
+            if !window.is_focused().is_ok_and(|focused| !focused) {
+                return;
             }
-        }) {
             let _ = super::hide(&app);
+            return;
         }
     });
 }
