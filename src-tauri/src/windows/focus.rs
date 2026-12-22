@@ -10,6 +10,7 @@ use std::{
 use tauri::{AppHandle, Manager, Window};
 use windows::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DwmSetWindowAttribute},
     System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, MODULEENTRY32W, Module32FirstW, Module32NextW, TH32CS_SNAPMODULE,
     },
@@ -25,12 +26,14 @@ use windows::Win32::{
 use windows::core::w;
 
 const SUBCLASS_ID: usize = 0x42544643;
+const ACRYLIC_LAUNCHER_ID: usize = 0x42544644;
+const SOLID_LAUNCHER_ID: usize = 0x42544645;
 static RELEASE_ACTIVE_FRAME: LazyLock<u32> =
     LazyLock::new(|| unsafe { RegisterWindowMessageW(w!("bBar.ReleaseActiveFrame")) });
 
 // DWM draws desktop acrylic as a solid fill while a window is inactive. Keep the
 // active frame while the blur-hide check decides whether the launcher hides.
-// Only the single main window installs this subclass, so one shared state is enough.
+// The floating ball also watches activation but has no acrylic frame.
 static ACTIVE_FRAME: ActiveFrame = ActiveFrame {
     epoch: AtomicU64::new(0),
     held: AtomicBool::new(false),
@@ -43,28 +46,31 @@ struct ActiveFrame {
 }
 
 impl ActiveFrame {
-    // Marks the frame as held after WM_NCACTIVATE(FALSE).
+    // Starts a blur-hide decision; the returned epoch is passed to its release.
+    fn begin_blur(&self) -> u64 {
+        self.epoch.fetch_add(1, Ordering::AcqRel) + 1
+    }
+
     fn hold(&self) {
         self.held.store(true, Ordering::Release);
     }
 
-    // Starts a blur-hide decision; the returned epoch is passed to its release.
-    fn begin_blur(&self) -> u64 {
-        let epoch = self.epoch.fetch_add(1, Ordering::AcqRel) + 1;
-        self.held.store(true, Ordering::Release);
-        epoch
-    }
-
-    fn activated(&self) {
+    // Refocusing or hiding ends the pending decision, including any prompt wait.
+    fn cancel_blur(&self) {
+        self.epoch.fetch_add(1, Ordering::AcqRel);
         self.held.store(false, Ordering::Release);
     }
 
     // Consumes the hold only when no newer deactivation replaced it.
     fn release(&self, epoch: u64) -> bool {
-        if self.epoch.load(Ordering::Acquire) != epoch {
+        if !self.current(epoch) {
             return false;
         }
         self.held.swap(false, Ordering::AcqRel)
+    }
+
+    fn current(&self, epoch: u64) -> bool {
+        self.epoch.load(Ordering::Acquire) == epoch
     }
 }
 
@@ -73,8 +79,15 @@ pub(super) fn begin_blur() -> u64 {
     ACTIVE_FRAME.begin_blur()
 }
 
+pub(super) fn current_blur(epoch: u64) -> bool {
+    ACTIVE_FRAME.current(epoch)
+}
+
 // Called from the blur-hide task once the launcher stays visible and inactive.
 pub(super) fn release_active_frame(app: &AppHandle, epoch: u64) {
+    if !ACTIVE_FRAME.held.load(Ordering::Acquire) || !current_blur(epoch) {
+        return;
+    }
     let Some(window) = app.get_window("main") else {
         return;
     };
@@ -93,6 +106,26 @@ pub(super) fn release_active_frame(app: &AppHandle, epoch: u64) {
     }
 }
 
+// Update only the frame. Tao must receive only real activation messages, and
+// LPARAM(-1) prevents the system title bar from painting over the launcher.
+fn set_frame_active(hwnd: HWND, active: bool) {
+    unsafe {
+        let _ = DefWindowProcW(hwnd, WM_NCACTIVATE, WPARAM(usize::from(active)), LPARAM(-1));
+    }
+}
+
+fn disable_transitions(hwnd: HWND, disabled: bool) {
+    let value = i32::from(disabled);
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_TRANSITIONS_FORCEDISABLED,
+            std::ptr::from_ref(&value).cast(),
+            std::mem::size_of_val(&value) as u32,
+        );
+    }
+}
+
 unsafe extern "system" fn activation(
     hwnd: HWND,
     message: u32,
@@ -106,37 +139,38 @@ unsafe extern "system" fn activation(
         // no child has focus. WM_ACTIVATE tracks the actual top-level window.
         let app = unsafe { &*(data as *const AppHandle) };
         super::sessions::hide_after_blur(app);
-    } else if message == WM_NCACTIVATE {
+    } else if message == WM_NCACTIVATE && matches!(id, ACRYLIC_LAUNCHER_ID | SOLID_LAUNCHER_ID) {
         if wparam.0 != 0 {
-            ACTIVE_FRAME.activated();
+            ACTIVE_FRAME.cancel_blur();
             return unsafe { DefSubclassProc(hwnd, message, wparam, lparam) };
         }
-        // Forward the real deactivation to Tao so focus tracking and
-        // Focused(false) events stay correct, then restore the active frame:
-        // DWM otherwise fades the acrylic to a solid fill while the blur-hide
-        // check is pending. The launcher is hidden before that pause ends.
+        if id != ACRYLIC_LAUNCHER_ID {
+            return unsafe { DefSubclassProc(hwnd, message, wparam, lparam) };
+        }
+        // Let Tao process deactivation, then keep acrylic during the blur check.
         let result = unsafe { DefSubclassProc(hwnd, message, wparam, lparam) };
         ACTIVE_FRAME.hold();
-        return unsafe {
-            let _ = DefWindowProcW(hwnd, WM_NCACTIVATE, WPARAM(1), LPARAM(-1));
-            result
-        };
-    } else if message == WM_SHOWWINDOW {
-        // Hiding ends the visible period: drop any hold so the next show starts
-        // with the real activation state instead of a stale active frame.
-        if wparam.0 == 0 {
-            ACTIVE_FRAME.activated();
+        set_frame_active(hwnd, true);
+        return result;
+    } else if message == WM_SHOWWINDOW && matches!(id, ACRYLIC_LAUNCHER_ID | SOLID_LAUNCHER_ID) {
+        let hiding = wparam.0 == 0;
+        if hiding {
+            ACTIVE_FRAME.cancel_blur();
+        } else if id == ACRYLIC_LAUNCHER_ID {
+            // ShowWindow can expose the inactive solid brush before activation.
+            set_frame_active(hwnd, true);
         }
-    } else if message == *RELEASE_ACTIVE_FRAME {
+        // DWM can animate an opaque snapshot on hide and on the first acrylic
+        // show after a background launch. Solid windows keep their show effect.
+        disable_transitions(hwnd, hiding || id == ACRYLIC_LAUNCHER_ID);
+    } else if id == ACRYLIC_LAUNCHER_ID && message == *RELEASE_ACTIVE_FRAME {
         if ACTIVE_FRAME.release(wparam.0 as u64) {
             let foreground = unsafe { GetAncestor(GetForegroundWindow(), GA_ROOT) };
             let visible = unsafe { IsWindowVisible(hwnd) }.as_bool();
             if visible && foreground != hwnd {
                 // The blur-hide check kept the launcher visible, so draw the
                 // normal inactive appearance now that no auto-hide is pending.
-                unsafe {
-                    let _ = DefWindowProcW(hwnd, WM_NCACTIVATE, WPARAM(0), LPARAM(-1));
-                }
+                set_frame_active(hwnd, false);
             }
         }
         return LRESULT(0);
@@ -253,18 +287,18 @@ fn has_firewall_ui(pid: u32, system: &Path) -> bool {
 
 pub fn watch_activation(window: &Window) -> Result<()> {
     let handle = window.hwnd().map_err(|error| error.to_string())?.0 as usize;
+    let id = match window.label() {
+        "main" if super::appearance::is_acrylic(window) => ACRYLIC_LAUNCHER_ID,
+        "main" => SOLID_LAUNCHER_ID,
+        _ => SUBCLASS_ID,
+    };
     let app = window.app_handle().clone();
     let (sender, receiver) = std::sync::mpsc::channel();
     window
         .run_on_main_thread(move || {
             let data = Box::into_raw(Box::new(app));
             let installed = unsafe {
-                SetWindowSubclass(
-                    HWND(handle as *mut _),
-                    Some(activation),
-                    SUBCLASS_ID,
-                    data as usize,
-                )
+                SetWindowSubclass(HWND(handle as *mut _), Some(activation), id, data as usize)
             }
             .as_bool();
             let result = if installed {
@@ -318,8 +352,11 @@ mod tests {
     #[test]
     fn stale_blur_task_cannot_release_a_newer_hold() {
         let frame = ActiveFrame::default();
+        frame.hold();
         let first = frame.begin_blur();
+        frame.hold();
         let second = frame.begin_blur();
+        assert!(!frame.current(first));
         assert!(
             !frame.release(first),
             "stale task must not release the hold"
@@ -330,10 +367,20 @@ mod tests {
     }
 
     #[test]
-    fn activation_drops_the_hold_and_skips_the_release() {
+    fn blur_without_acrylic_does_not_create_a_hold() {
         let frame = ActiveFrame::default();
         let epoch = frame.begin_blur();
-        frame.activated();
+        assert!(frame.current(epoch));
+        assert!(!frame.release(epoch));
+    }
+
+    #[test]
+    fn refocus_or_hide_cancels_pending_blur_and_release() {
+        let frame = ActiveFrame::default();
+        frame.hold();
+        let epoch = frame.begin_blur();
+        frame.cancel_blur();
+        assert!(!frame.current(epoch));
         assert!(!frame.held.load(Ordering::Acquire));
         assert!(!frame.release(epoch));
     }
@@ -341,6 +388,7 @@ mod tests {
     #[test]
     fn held_frame_is_released_only_once() {
         let frame = ActiveFrame::default();
+        frame.hold();
         let epoch = frame.begin_blur();
         assert!(frame.release(epoch));
         assert!(!frame.release(epoch));

@@ -1943,8 +1943,20 @@ pub(super) fn hide_after_blur(app: &AppHandle) {
     tauri::async_runtime::spawn(async move {
         #[cfg(windows)]
         let mut prompt = super::focus::PromptWait::default();
+        // A top-level Windows deactivation is enough for the search panel.
+        // Keep the grace period for plugin focus changes and native prompts.
+        #[cfg(windows)]
+        let mut defer = attached(&app).is_some();
+        #[cfg(not(windows))]
+        let defer = true;
         loop {
-            tokio::time::sleep(Duration::from_millis(150)).await;
+            if defer {
+                tokio::time::sleep(Duration::from_millis(150)).await;
+            }
+            #[cfg(windows)]
+            if !super::focus::current_blur(epoch) {
+                return;
+            }
             let state = app.state::<AppState>();
             if state.window_state.blocked("main")
                 || state.dialog_open.load(std::sync::atomic::Ordering::SeqCst)
@@ -1976,21 +1988,33 @@ pub(super) fn hide_after_blur(app: &AppHandle) {
                 .map(|(token, _)| token.clone());
             drop(active);
             #[cfg(windows)]
-            match prompt.check(
-                super::focus::outside_launcher(&window),
-                session,
-                super::focus::firewall_prompt,
-            ) {
-                super::focus::Blur::Keep => break,
-                super::focus::Blur::Wait => continue,
-                super::focus::Blur::Hide => {}
+            {
+                let foreground = super::focus::outside_launcher(&window);
+                // During WM_ACTIVATE the new foreground window may not be set yet.
+                if !defer && foreground.is_none() {
+                    defer = true;
+                    continue;
+                }
+                match prompt.check(foreground, session, super::focus::firewall_prompt) {
+                    super::focus::Blur::Keep => break,
+                    super::focus::Blur::Wait => {
+                        defer = true;
+                        continue;
+                    }
+                    // Looking up the foreground window or a prompt may take
+                    // long enough for the launcher to become active again.
+                    super::focus::Blur::Hide if !super::focus::current_blur(epoch) => return,
+                    super::focus::Blur::Hide => {}
+                }
             }
             #[cfg(not(windows))]
             if !window.is_focused().is_ok_and(|focused| !focused) {
                 break;
             }
-            let _ = super::hide(&app);
-            return;
+            if super::hide(&app).is_ok() {
+                return;
+            }
+            break;
         }
         // The launcher stays visible and inactive, so drop the temporary active
         // frame kept during the blur decision and show the normal inactive look.

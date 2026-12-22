@@ -2,6 +2,9 @@ use crate::{commands::AppState, storage::Result};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Theme, Webview, Window};
 
+#[cfg(windows)]
+pub(super) use native::is_acrylic;
+
 fn host_window(label: &str) -> bool {
     label == "main"
         || label == "floating-ball"
