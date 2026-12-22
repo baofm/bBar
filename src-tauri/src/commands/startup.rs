@@ -274,8 +274,12 @@ pub fn run() {
             crate::schedules::start(app.handle().clone());
             crate::mcp::start(app.handle().clone());
             crate::super_panel::start(app.handle());
-            crate::launcher_clipboard::start(app.handle()).map_err(std::io::Error::other)?;
-            crate::wake::start(app.handle()).map_err(std::io::Error::other)?;
+            if let Err(error) = crate::launcher_clipboard::start(app.handle()) {
+                crate::host_error!("初始化剪贴板监听失败：{error}");
+            }
+            if let Err(error) = crate::wake::start(app.handle()) {
+                crate::host_error!("初始化唤起方式失败：{error}");
+            }
             if let Err(error) = register_shortcut(app.handle(), &shortcut) {
                 *app.state::<AppState>().shortcut_error.lock().unwrap() = Some(error);
             }
@@ -334,7 +338,9 @@ pub fn run() {
                 })
                 .build(app)?;
             #[cfg(windows)]
-            crate::tray_menu::native::prepare(&_tray, &tray_menu)?;
+            if let Err(error) = crate::tray_menu::native::prepare(&_tray, &tray_menu) {
+                crate::host_error!("初始化托盘菜单外观失败，将使用系统默认样式：{error}");
+            }
             if !std::env::args().any(|arg| arg == "--background") {
                 windows::show(app.handle()).map_err(std::io::Error::other)?;
             }

@@ -11,9 +11,10 @@ use windows::Win32::{
             ClientToScreen, CreateFontIndirectW, CreateSolidBrush, DC_BRUSH, DT_LEFT, DT_NOPREFIX,
             DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW, ExcludeClipRect, FillRect,
             FrameRect, GetDC, GetStockObject, GetTextExtentPoint32W, GetWindowDC, HBRUSH, HDC,
-            HFONT, HGDIOBJ, MONITOR_DEFAULTTONEAREST, MonitorFromPoint, RDW_FRAME, RDW_INVALIDATE,
-            RedrawWindow, ReleaseDC, RestoreDC, SaveDC, SelectObject, SetBkMode, SetDCBrushColor,
-            SetTextColor, TRANSPARENT,
+            HFONT, HGDIOBJ, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY,
+            MonitorFromPoint, MonitorFromWindow, RDW_FRAME, RDW_INVALIDATE, RedrawWindow,
+            ReleaseDC, RestoreDC, SaveDC, SelectObject, SetBkMode, SetDCBrushColor, SetTextColor,
+            TRANSPARENT,
         },
     },
     System::Threading::GetCurrentThreadId,
@@ -56,6 +57,41 @@ struct MenuStyle {
     width: u32,
     dark: bool,
     theme_color: String,
+}
+
+fn resolve_dpi(
+    cursor_dpi: impl FnOnce() -> Option<u32>,
+    fallback_dpi: impl FnOnce() -> Option<u32>,
+) -> u32 {
+    cursor_dpi().or_else(fallback_dpi).unwrap_or(96).max(96)
+}
+
+unsafe fn monitor_dpi(monitor: HMONITOR) -> Option<u32> {
+    if monitor.is_invalid() {
+        return None;
+    }
+    let (mut x, mut y) = (96, 96);
+    unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut x, &mut y) }
+        .ok()
+        .map(|()| x)
+}
+
+fn effective_dpi(owner: HWND) -> u32 {
+    // GetCursorPos returns ERROR_ACCESS_DENIED (0x80070005) while the session
+    // is locked or on a secure desktop (for example during autostart before
+    // unlock). Fall back to the owner/primary monitor, then 96 DPI; the menu
+    // refreshes again on WM_INITMENUPOPUP once the user actually opens it.
+    resolve_dpi(
+        || {
+            let mut cursor = POINT::default();
+            unsafe {
+                GetCursorPos(&mut cursor)
+                    .ok()
+                    .and_then(|()| monitor_dpi(MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST)))
+            }
+        },
+        || unsafe { monitor_dpi(MonitorFromWindow(owner, MONITOR_DEFAULTTOPRIMARY)) },
+    )
 }
 
 impl MenuStyle {
@@ -103,18 +139,7 @@ impl MenuStyle {
     }
 
     fn refresh(&mut self, owner: HWND) -> windows::core::Result<()> {
-        let mut cursor = POINT::default();
-        let (mut x, mut y) = (96, 96);
-        unsafe {
-            GetCursorPos(&mut cursor)?;
-            GetDpiForMonitor(
-                MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST),
-                MDT_EFFECTIVE_DPI,
-                &mut x,
-                &mut y,
-            )?;
-        }
-        self.dpi = x.max(96);
+        self.dpi = effective_dpi(owner);
         let (theme, theme_color) = {
             let state = self.app.state::<AppState>();
             let store = state.store.lock().unwrap();
@@ -174,17 +199,19 @@ impl MenuStyle {
             }
             self.background = background;
             let dc = GetDC(Some(owner));
-            let previous = SelectObject(dc, HGDIOBJ(self.font.0));
-            let mut width = 0;
-            for row in &self.rows {
-                let mut size = SIZE::default();
-                if !row.separator && GetTextExtentPoint32W(dc, &row.text, &mut size).as_bool() {
-                    width = width.max(size.cx);
+            if !dc.is_invalid() {
+                let previous = SelectObject(dc, HGDIOBJ(self.font.0));
+                let mut width = 0;
+                for row in &self.rows {
+                    let mut size = SIZE::default();
+                    if !row.separator && GetTextExtentPoint32W(dc, &row.text, &mut size).as_bool() {
+                        width = width.max(size.cx);
+                    }
                 }
+                self.width = (width + self.px(SIDE_PADDING * 2)) as u32;
+                SelectObject(dc, previous);
+                ReleaseDC(Some(owner), dc);
             }
-            self.width = (width + self.px(SIDE_PADDING * 2)) as u32;
-            SelectObject(dc, previous);
-            ReleaseDC(Some(owner), dc);
         }
         Ok(())
     }
@@ -451,6 +478,7 @@ pub fn prepare(
             dark: true,
             theme_color: "ocean".into(),
         });
+        let mut item_types = Vec::new();
         unsafe {
             for index in 0..GetMenuItemCount(Some(menu)) {
                 let mut text = vec![0u16; 512];
@@ -466,23 +494,63 @@ pub fn prepare(
                 text.truncate(info.cch as usize);
                 let separator = info.fType.contains(MFT_SEPARATOR);
                 style.rows.push(Row { text, separator });
-                info.fMask = MIIM_FTYPE | MIIM_DATA;
-                info.fType |= MFT_OWNERDRAW;
-                info.dwItemData = index as usize + 1;
-                SetMenuItemInfoW(menu, index as u32, true, &info).map_err(std::io::Error::other)?;
+                item_types.push(info.fType);
             }
         }
+        // Prepare GDI resources and install the subclass before switching menu
+        // items to MFT_OWNERDRAW so any failure leaves the default menu usable.
         style.refresh(hwnd).map_err(std::io::Error::other)?;
         let data = Box::into_raw(style);
         if !unsafe { SetWindowSubclass(hwnd, Some(menu_proc), SUBCLASS_ID, data as usize) }
             .as_bool()
         {
+            let clear = MENUINFO {
+                cbSize: std::mem::size_of::<MENUINFO>() as u32,
+                fMask: MIM_BACKGROUND,
+                hbrBack: HBRUSH::default(),
+                ..Default::default()
+            };
             unsafe {
+                let _ = SetMenuInfo(menu, &clear);
                 drop(Box::from_raw(data));
             }
             return Err(std::io::Error::last_os_error());
         }
+        unsafe {
+            for (index, item_type) in item_types.into_iter().enumerate() {
+                let info = MENUITEMINFOW {
+                    cbSize: std::mem::size_of::<MENUITEMINFOW>() as u32,
+                    fMask: MIIM_FTYPE | MIIM_DATA,
+                    fType: item_type | MFT_OWNERDRAW,
+                    dwItemData: index + 1,
+                    ..Default::default()
+                };
+                SetMenuItemInfoW(menu, index as u32, true, &info).map_err(std::io::Error::other)?;
+            }
+        }
         Ok(())
     })??;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_dpi;
+
+    #[test]
+    fn resolve_dpi_prefers_cursor_monitor_when_available() {
+        assert_eq!(resolve_dpi(|| Some(144), || unreachable!()), 144);
+    }
+
+    #[test]
+    fn resolve_dpi_falls_back_when_cursor_is_inaccessible() {
+        assert_eq!(resolve_dpi(|| None, || Some(120)), 120);
+        assert_eq!(resolve_dpi(|| None, || None), 96);
+    }
+
+    #[test]
+    fn resolve_dpi_clamps_below_96() {
+        assert_eq!(resolve_dpi(|| Some(72), || Some(144)), 96);
+        assert_eq!(resolve_dpi(|| None, || Some(0)), 96);
+    }
 }
