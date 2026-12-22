@@ -22,6 +22,46 @@ pub enum Popup {
 pub struct MenuState {
     tray: PopupState,
     ball: PopupState,
+    left_click: Mutex<TrayClickToggle>,
+}
+
+#[derive(Default)]
+struct TrayClickToggle {
+    visible_on_down: Option<bool>,
+}
+
+impl TrayClickToggle {
+    fn record_down(&mut self, visible: bool) {
+        self.visible_on_down = Some(visible);
+    }
+
+    // Taskbar clicks focus the shell on button-down, which can auto-hide the
+    // launcher before button-up arrives. Decide from the button-down snapshot
+    // when available so clicking the tray icon while open closes it reliably.
+    fn should_hide_on_up(&mut self, currently_visible: bool) -> bool {
+        self.visible_on_down.take().unwrap_or(currently_visible)
+    }
+
+    fn clear(&mut self) {
+        self.visible_on_down = None;
+    }
+}
+
+impl MenuState {
+    pub fn record_left_down(&self, visible: bool) {
+        self.left_click.lock().unwrap().record_down(visible);
+    }
+
+    pub fn should_hide_on_left_up(&self, currently_visible: bool) -> bool {
+        self.left_click
+            .lock()
+            .unwrap()
+            .should_hide_on_up(currently_visible)
+    }
+
+    pub fn clear_left_click(&self) {
+        self.left_click.lock().unwrap().clear();
+    }
 }
 
 #[derive(Default)]
@@ -353,4 +393,35 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) -> bool {
         _ => (),
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TrayClickToggle;
+
+    #[test]
+    fn tray_left_click_closes_launcher_even_when_button_down_auto_hid_it() {
+        let mut toggle = TrayClickToggle::default();
+        // Launcher was visible on button-down, then taskbar activation hid it.
+        toggle.record_down(true);
+        assert!(toggle.should_hide_on_up(false));
+        // Consumed after button-up: an unpaired button-up falls back to current state.
+        assert!(!toggle.should_hide_on_up(false));
+        assert!(toggle.should_hide_on_up(true));
+    }
+
+    #[test]
+    fn tray_left_click_opens_launcher_when_hidden_on_button_down() {
+        let mut toggle = TrayClickToggle::default();
+        toggle.record_down(false);
+        assert!(!toggle.should_hide_on_up(false));
+    }
+
+    #[test]
+    fn clearing_tray_click_drops_stale_down_snapshot() {
+        let mut toggle = TrayClickToggle::default();
+        toggle.record_down(true);
+        toggle.clear();
+        assert!(!toggle.should_hide_on_up(false));
+    }
 }

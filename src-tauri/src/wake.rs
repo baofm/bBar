@@ -168,16 +168,40 @@ fn stored_position(app: &AppHandle) -> Result<Option<(i32, i32)>> {
         .transpose()
 }
 
-fn place_ball(app: &AppHandle, window: &Window, position: Option<(i32, i32)>) -> Result<()> {
-    let monitor = if let Some((x, y)) = position {
-        app.monitor_from_point(f64::from(x) + SIZE / 2.0, f64::from(y) + SIZE / 2.0)
-            .map_err(|error| error.to_string())?
+fn resolve_ball_monitor<T>(
+    position: Option<(i32, i32)>,
+    mut monitor_at: impl FnMut(f64, f64) -> Result<Option<T>>,
+    cursor: impl FnOnce() -> Option<(f64, f64)>,
+    primary: impl FnOnce() -> Result<Option<T>>,
+) -> Result<Option<T>> {
+    let candidate = if let Some((x, y)) = position {
+        monitor_at(f64::from(x) + SIZE / 2.0, f64::from(y) + SIZE / 2.0)?
+    } else if let Some((x, y)) = cursor() {
+        // Cursor lookup can fail on locked or secure desktops; fall back to primary.
+        monitor_at(x, y)?
     } else {
-        let cursor = app.cursor_position().map_err(|error| error.to_string())?;
-        app.monitor_from_point(cursor.x, cursor.y)
-            .map_err(|error| error.to_string())?
+        None
+    };
+    match candidate {
+        Some(monitor) => Ok(Some(monitor)),
+        None => primary(),
     }
-    .or(app.primary_monitor().map_err(|error| error.to_string())?)
+}
+
+fn place_ball(app: &AppHandle, window: &Window, position: Option<(i32, i32)>) -> Result<()> {
+    let monitor = resolve_ball_monitor(
+        position,
+        |x, y| {
+            app.monitor_from_point(x, y)
+                .map_err(|error| error.to_string())
+        },
+        || {
+            app.cursor_position()
+                .ok()
+                .map(|cursor| (cursor.x, cursor.y))
+        },
+        || app.primary_monitor().map_err(|error| error.to_string()),
+    )?
     .ok_or("找不到可用显示器")?;
     let area = monitor.work_area();
     let size = (SIZE * monitor.scale_factor()).round() as u32;
@@ -398,4 +422,48 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) -> bool {
 pub fn stop() {
     #[cfg(windows)]
     keyboard::stop();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_ball_monitor;
+
+    #[test]
+    fn ball_monitor_prefers_saved_position_without_querying_cursor() {
+        let resolved = resolve_ball_monitor(
+            Some((100, 200)),
+            |x, y| {
+                assert_eq!((x, y), (128.0, 228.0));
+                Ok(Some("saved"))
+            },
+            || unreachable!("cursor must not be queried when saved position exists"),
+            || unreachable!("primary fallback not needed"),
+        )
+        .unwrap();
+        assert_eq!(resolved, Some("saved"));
+    }
+
+    #[test]
+    fn ball_monitor_falls_back_to_primary_when_cursor_is_inaccessible() {
+        let resolved = resolve_ball_monitor(
+            None,
+            |_, _| unreachable!("point lookup skipped when cursor fails"),
+            || None,
+            || Ok(Some("primary")),
+        )
+        .unwrap();
+        assert_eq!(resolved, Some("primary"));
+    }
+
+    #[test]
+    fn ball_monitor_falls_back_to_primary_when_offscreen_position_has_no_monitor() {
+        let resolved = resolve_ball_monitor(
+            Some((-9999, -9999)),
+            |_, _| Ok(None),
+            || unreachable!(),
+            || Ok(Some("primary")),
+        )
+        .unwrap();
+        assert_eq!(resolved, Some("primary"));
+    }
 }

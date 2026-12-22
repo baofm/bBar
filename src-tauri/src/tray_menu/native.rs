@@ -504,17 +504,21 @@ pub fn prepare(
         if !unsafe { SetWindowSubclass(hwnd, Some(menu_proc), SUBCLASS_ID, data as usize) }
             .as_bool()
         {
-            let clear = MENUINFO {
-                cbSize: std::mem::size_of::<MENUINFO>() as u32,
-                fMask: MIM_BACKGROUND,
-                hbrBack: HBRUSH::default(),
-                ..Default::default()
-            };
-            unsafe {
-                let _ = SetMenuInfo(menu, &clear);
-                drop(Box::from_raw(data));
-            }
-            return Err(std::io::Error::last_os_error());
+            return Err(preserve_error_across_cleanup(
+                std::io::Error::last_os_error(),
+                || {
+                    let clear = MENUINFO {
+                        cbSize: std::mem::size_of::<MENUINFO>() as u32,
+                        fMask: MIM_BACKGROUND,
+                        hbrBack: HBRUSH::default(),
+                        ..Default::default()
+                    };
+                    unsafe {
+                        let _ = SetMenuInfo(menu, &clear);
+                        drop(Box::from_raw(data));
+                    }
+                },
+            ));
         }
         unsafe {
             for (index, item_type) in item_types.into_iter().enumerate() {
@@ -533,9 +537,15 @@ pub fn prepare(
     Ok(())
 }
 
+fn preserve_error_across_cleanup(error: std::io::Error, cleanup: impl FnOnce()) -> std::io::Error {
+    cleanup();
+    error
+}
+
 #[cfg(test)]
 mod tests {
-    use super::resolve_dpi;
+    use super::{preserve_error_across_cleanup, resolve_dpi};
+    use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, SetLastError, WIN32_ERROR};
 
     #[test]
     fn resolve_dpi_prefers_cursor_monitor_when_available() {
@@ -552,5 +562,14 @@ mod tests {
     fn resolve_dpi_clamps_below_96() {
         assert_eq!(resolve_dpi(|| Some(72), || Some(144)), 96);
         assert_eq!(resolve_dpi(|| None, || Some(0)), 96);
+    }
+
+    #[test]
+    fn subclass_cleanup_does_not_clobber_captured_os_error() {
+        unsafe { SetLastError(ERROR_ACCESS_DENIED) };
+        let error = preserve_error_across_cleanup(std::io::Error::last_os_error(), || unsafe {
+            SetLastError(WIN32_ERROR(0));
+        });
+        assert_eq!(error.raw_os_error(), Some(ERROR_ACCESS_DENIED.0 as i32));
     }
 }

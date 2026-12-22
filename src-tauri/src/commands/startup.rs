@@ -312,6 +312,9 @@ pub fn run() {
                         ..
                     } = event
                     {
+                        tray.app_handle()
+                            .state::<crate::tray_menu::MenuState>()
+                            .clear_left_click();
                         #[cfg(not(windows))]
                         if let Err(error) =
                             crate::tray_menu::Popup::Tray.open(tray.app_handle(), position)
@@ -324,16 +327,34 @@ pub fn run() {
                             let _ = crate::tray_menu::Popup::Ball.hide(tray.app_handle());
                         }
                     }
-                    if matches!(
-                        event,
-                        tauri::tray::TrayIconEvent::Click {
-                            button: tauri::tray::MouseButton::Left,
-                            button_state: tauri::tray::MouseButtonState::Up,
-                            ..
+                    if let tauri::tray::TrayIconEvent::Click {
+                        button: tauri::tray::MouseButton::Left,
+                        button_state,
+                        ..
+                    } = event
+                    {
+                        let app = tray.app_handle();
+                        let visible = app
+                            .get_window("main")
+                            .and_then(|window| window.is_visible().ok())
+                            .unwrap_or(false);
+                        match button_state {
+                            tauri::tray::MouseButtonState::Down => {
+                                app.state::<crate::tray_menu::MenuState>()
+                                    .record_left_down(visible);
+                            }
+                            tauri::tray::MouseButtonState::Up => {
+                                let _ = crate::tray_menu::Popup::Tray.hide(app);
+                                if app
+                                    .state::<crate::tray_menu::MenuState>()
+                                    .should_hide_on_left_up(visible)
+                                {
+                                    let _ = windows::hide(app);
+                                } else {
+                                    let _ = windows::show(app);
+                                }
+                            }
                         }
-                    ) {
-                        let _ = crate::tray_menu::Popup::Tray.hide(tray.app_handle());
-                        let _ = windows::toggle(tray.app_handle(), false);
                     }
                 })
                 .build(app)?;

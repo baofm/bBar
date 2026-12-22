@@ -32,25 +32,43 @@ pub fn show(app: &AppHandle) -> Result<()> {
     show_launcher(app, false)
 }
 
+fn resolve_launcher_monitor<T>(
+    cursor: impl FnOnce() -> Option<(f64, f64)>,
+    monitor_at: impl FnOnce(f64, f64) -> Result<Option<T>>,
+    primary: impl FnOnce() -> Result<Option<T>>,
+) -> Result<Option<T>> {
+    // Cursor lookup can fail on locked or secure desktops; fall back to primary.
+    if let Some((x, y)) = cursor()
+        && let Some(monitor) = monitor_at(x, y)?
+    {
+        return Ok(Some(monitor));
+    }
+    primary()
+}
+
 fn show_launcher(app: &AppHandle, clipboard: bool) -> Result<()> {
     crate::system_context::capture();
     let window = app.get_window("main").ok_or("主窗口不存在")?;
     // Returning from a plugin only restores focus; keep the visible window where it was dragged.
-    if !window.is_visible().map_err(|e| e.to_string())? {
-        let cursor = app.cursor_position().map_err(|e| e.to_string())?;
-        if let Some(monitor) = app
-            .monitor_from_point(cursor.x, cursor.y)
-            .map_err(|e| e.to_string())?
-        {
-            let area = monitor.work_area();
-            let size = window.outer_size().map_err(|e| e.to_string())?;
-            let x = area.position.x + (area.size.width as i32 - size.width as i32).max(0) / 2;
-            let y = area.position.y
-                + ((area.size.height as i32 - size.height as i32).max(0) as f64 * 0.3) as i32;
-            window
-                .set_position(PhysicalPosition::new(x, y))
-                .map_err(|e| e.to_string())?;
-        }
+    if !window.is_visible().map_err(|e| e.to_string())?
+        && let Some(monitor) = resolve_launcher_monitor(
+            || {
+                app.cursor_position()
+                    .ok()
+                    .map(|cursor| (cursor.x, cursor.y))
+            },
+            |x, y| app.monitor_from_point(x, y).map_err(|e| e.to_string()),
+            || app.primary_monitor().map_err(|e| e.to_string()),
+        )?
+    {
+        let area = monitor.work_area();
+        let size = window.outer_size().map_err(|e| e.to_string())?;
+        let x = area.position.x + (area.size.width as i32 - size.width as i32).max(0) / 2;
+        let y = area.position.y
+            + ((area.size.height as i32 - size.height as i32).max(0) as f64 * 0.3) as i32;
+        window
+            .set_position(PhysicalPosition::new(x, y))
+            .map_err(|e| e.to_string())?;
     }
     #[cfg(windows)]
     memory::visibility(app, true);
@@ -1070,5 +1088,40 @@ fn package_protocol(
             }
             tauri::http::Response::builder().status(403).header("Content-Type","text/plain; charset=utf-8").body(message.into_bytes()).expect("valid error response")
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_launcher_monitor;
+
+    #[test]
+    fn launcher_monitor_uses_cursor_monitor_when_available() {
+        let resolved = resolve_launcher_monitor(
+            || Some((320.0, 180.0)),
+            |x, y| {
+                assert_eq!((x, y), (320.0, 180.0));
+                Ok(Some("cursor"))
+            },
+            || unreachable!("primary fallback not needed"),
+        )
+        .unwrap();
+        assert_eq!(resolved, Some("cursor"));
+    }
+
+    #[test]
+    fn launcher_monitor_falls_back_to_primary_when_cursor_fails_or_has_no_monitor() {
+        let locked =
+            resolve_launcher_monitor(|| None, |_, _| unreachable!(), || Ok(Some("primary")))
+                .unwrap();
+        assert_eq!(locked, Some("primary"));
+
+        let unmapped = resolve_launcher_monitor(
+            || Some((10.0, 20.0)),
+            |_, _| Ok(None),
+            || Ok(Some("primary")),
+        )
+        .unwrap();
+        assert_eq!(unmapped, Some("primary"));
     }
 }

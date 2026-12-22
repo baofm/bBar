@@ -126,6 +126,14 @@ fn disable_transitions(hwnd: HWND, disabled: bool) {
     }
 }
 
+fn should_hold_inactive_frame(subclass_id: usize, visible: bool) -> bool {
+    subclass_id == ACRYLIC_LAUNCHER_ID && visible
+}
+
+fn should_schedule_blur(visible: bool) -> bool {
+    visible
+}
+
 unsafe extern "system" fn activation(
     hwnd: HWND,
     message: u32,
@@ -135,16 +143,20 @@ unsafe extern "system" fn activation(
     data: usize,
 ) -> LRESULT {
     if message == WM_ACTIVATE && wparam.0 & 0xffff == WA_INACTIVE as usize {
-        // WebView focus events can be spurious during creation, or missing when
-        // no child has focus. WM_ACTIVATE tracks the actual top-level window.
-        let app = unsafe { &*(data as *const AppHandle) };
-        super::sessions::hide_after_blur(app);
+        // Explicit hides deliver WM_SHOWWINDOW(FALSE) before deactivation; ignore
+        // trailing deactivation once WS_VISIBLE is already cleared.
+        if should_schedule_blur(unsafe { IsWindowVisible(hwnd) }.as_bool()) {
+            // WebView focus events can be spurious during creation, or missing when
+            // no child has focus. WM_ACTIVATE tracks the actual top-level window.
+            let app = unsafe { &*(data as *const AppHandle) };
+            super::sessions::hide_after_blur(app);
+        }
     } else if message == WM_NCACTIVATE && matches!(id, ACRYLIC_LAUNCHER_ID | SOLID_LAUNCHER_ID) {
         if wparam.0 != 0 {
             ACTIVE_FRAME.cancel_blur();
             return unsafe { DefSubclassProc(hwnd, message, wparam, lparam) };
         }
-        if id != ACRYLIC_LAUNCHER_ID {
+        if !should_hold_inactive_frame(id, unsafe { IsWindowVisible(hwnd) }.as_bool()) {
             return unsafe { DefSubclassProc(hwnd, message, wparam, lparam) };
         }
         // Let Tao process deactivation, then keep acrylic during the blur check.
@@ -154,9 +166,9 @@ unsafe extern "system" fn activation(
         return result;
     } else if message == WM_SHOWWINDOW && matches!(id, ACRYLIC_LAUNCHER_ID | SOLID_LAUNCHER_ID) {
         let hiding = wparam.0 == 0;
-        if hiding {
-            ACTIVE_FRAME.cancel_blur();
-        } else if id == ACRYLIC_LAUNCHER_ID {
+        // Both hiding and re-showing end any earlier blur-hide decision.
+        ACTIVE_FRAME.cancel_blur();
+        if !hiding && id == ACRYLIC_LAUNCHER_ID {
             // ShowWindow can expose the inactive solid brush before activation.
             set_frame_active(hwnd, true);
         }
@@ -392,6 +404,22 @@ mod tests {
         let epoch = frame.begin_blur();
         assert!(frame.release(epoch));
         assert!(!frame.release(epoch));
+        assert!(!frame.held.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn trailing_deactivation_after_hide_does_not_hold_or_schedule_blur() {
+        let frame = ActiveFrame::default();
+        frame.hold();
+        let epoch = frame.begin_blur();
+        // WM_SHOWWINDOW(FALSE) cancels the blur and clears WS_VISIBLE first.
+        frame.cancel_blur();
+        assert!(!should_hold_inactive_frame(ACRYLIC_LAUNCHER_ID, false));
+        assert!(!should_hold_inactive_frame(SOLID_LAUNCHER_ID, true));
+        assert!(!should_schedule_blur(false));
+        assert!(should_hold_inactive_frame(ACRYLIC_LAUNCHER_ID, true));
+        assert!(should_schedule_blur(true));
+        assert!(!frame.current(epoch));
         assert!(!frame.held.load(Ordering::Acquire));
     }
 }
