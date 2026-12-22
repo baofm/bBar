@@ -1938,6 +1938,8 @@ pub fn on_window_event(window: &Window, event: &tauri::WindowEvent) {
 
 pub(super) fn hide_after_blur(app: &AppHandle) {
     let app = app.clone();
+    #[cfg(windows)]
+    let epoch = super::focus::begin_blur();
     tauri::async_runtime::spawn(async move {
         #[cfg(windows)]
         let mut prompt = super::focus::PromptWait::default();
@@ -1948,7 +1950,7 @@ pub(super) fn hide_after_blur(app: &AppHandle) {
                 || state.dialog_open.load(std::sync::atomic::Ordering::SeqCst)
                 || !state.store.lock().unwrap().settings.hide_on_blur
             {
-                return;
+                break;
             }
             let Some(window) = app
                 .get_window("main")
@@ -1961,7 +1963,7 @@ pub(super) fn hide_after_blur(app: &AppHandle) {
                 .values()
                 .any(|page| page.window_label == "main" && page.debugging)
             {
-                return;
+                break;
             }
             #[cfg(windows)]
             let session = active
@@ -1979,17 +1981,21 @@ pub(super) fn hide_after_blur(app: &AppHandle) {
                 session,
                 super::focus::firewall_prompt,
             ) {
-                super::focus::Blur::Keep => return,
+                super::focus::Blur::Keep => break,
                 super::focus::Blur::Wait => continue,
                 super::focus::Blur::Hide => {}
             }
             #[cfg(not(windows))]
             if !window.is_focused().is_ok_and(|focused| !focused) {
-                return;
+                break;
             }
             let _ = super::hide(&app);
             return;
         }
+        // The launcher stays visible and inactive, so drop the temporary active
+        // frame kept during the blur decision and show the normal inactive look.
+        #[cfg(windows)]
+        super::focus::release_active_frame(&app, epoch);
     });
 }
 

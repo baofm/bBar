@@ -2,6 +2,10 @@ use crate::storage::Result;
 use std::{
     os::windows::io::{FromRawHandle, OwnedHandle},
     path::Path,
+    sync::{
+        LazyLock,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
 };
 use tauri::{AppHandle, Manager, Window};
 use windows::Win32::{
@@ -12,12 +16,82 @@ use windows::Win32::{
     UI::{
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
         WindowsAndMessaging::{
-            GA_ROOT, GetAncestor, GetForegroundWindow, WA_INACTIVE, WM_ACTIVATE, WM_NCDESTROY,
+            DefWindowProcW, GA_ROOT, GetAncestor, GetForegroundWindow, IsWindowVisible,
+            PostMessageW, RegisterWindowMessageW, WA_INACTIVE, WM_ACTIVATE, WM_NCACTIVATE,
+            WM_NCDESTROY, WM_SHOWWINDOW,
         },
     },
 };
+use windows::core::w;
 
 const SUBCLASS_ID: usize = 0x42544643;
+static RELEASE_ACTIVE_FRAME: LazyLock<u32> =
+    LazyLock::new(|| unsafe { RegisterWindowMessageW(w!("bBar.ReleaseActiveFrame")) });
+
+// DWM draws desktop acrylic as a solid fill while a window is inactive. Keep the
+// active frame while the blur-hide check decides whether the launcher hides.
+// Only the single main window installs this subclass, so one shared state is enough.
+static ACTIVE_FRAME: ActiveFrame = ActiveFrame {
+    epoch: AtomicU64::new(0),
+    held: AtomicBool::new(false),
+};
+
+#[derive(Default)]
+struct ActiveFrame {
+    epoch: AtomicU64,
+    held: AtomicBool,
+}
+
+impl ActiveFrame {
+    // Marks the frame as held after WM_NCACTIVATE(FALSE).
+    fn hold(&self) {
+        self.held.store(true, Ordering::Release);
+    }
+
+    // Starts a blur-hide decision; the returned epoch is passed to its release.
+    fn begin_blur(&self) -> u64 {
+        let epoch = self.epoch.fetch_add(1, Ordering::AcqRel) + 1;
+        self.held.store(true, Ordering::Release);
+        epoch
+    }
+
+    fn activated(&self) {
+        self.held.store(false, Ordering::Release);
+    }
+
+    // Consumes the hold only when no newer deactivation replaced it.
+    fn release(&self, epoch: u64) -> bool {
+        if self.epoch.load(Ordering::Acquire) != epoch {
+            return false;
+        }
+        self.held.swap(false, Ordering::AcqRel)
+    }
+}
+
+// Called from hide_after_blur at the start of a blur-hide decision.
+pub(super) fn begin_blur() -> u64 {
+    ACTIVE_FRAME.begin_blur()
+}
+
+// Called from the blur-hide task once the launcher stays visible and inactive.
+pub(super) fn release_active_frame(app: &AppHandle, epoch: u64) {
+    let Some(window) = app.get_window("main") else {
+        return;
+    };
+    let Ok(handle) = window.hwnd() else {
+        return;
+    };
+    if *RELEASE_ACTIVE_FRAME != 0 {
+        let _ = unsafe {
+            PostMessageW(
+                Some(HWND(handle.0)),
+                *RELEASE_ACTIVE_FRAME,
+                WPARAM(epoch as usize),
+                LPARAM(0),
+            )
+        };
+    }
+}
 
 unsafe extern "system" fn activation(
     hwnd: HWND,
@@ -32,6 +106,40 @@ unsafe extern "system" fn activation(
         // no child has focus. WM_ACTIVATE tracks the actual top-level window.
         let app = unsafe { &*(data as *const AppHandle) };
         super::sessions::hide_after_blur(app);
+    } else if message == WM_NCACTIVATE {
+        if wparam.0 != 0 {
+            ACTIVE_FRAME.activated();
+            return unsafe { DefSubclassProc(hwnd, message, wparam, lparam) };
+        }
+        // Forward the real deactivation to Tao so focus tracking and
+        // Focused(false) events stay correct, then restore the active frame:
+        // DWM otherwise fades the acrylic to a solid fill while the blur-hide
+        // check is pending. The launcher is hidden before that pause ends.
+        let result = unsafe { DefSubclassProc(hwnd, message, wparam, lparam) };
+        ACTIVE_FRAME.hold();
+        return unsafe {
+            let _ = DefWindowProcW(hwnd, WM_NCACTIVATE, WPARAM(1), LPARAM(-1));
+            result
+        };
+    } else if message == WM_SHOWWINDOW {
+        // Hiding ends the visible period: drop any hold so the next show starts
+        // with the real activation state instead of a stale active frame.
+        if wparam.0 == 0 {
+            ACTIVE_FRAME.activated();
+        }
+    } else if message == *RELEASE_ACTIVE_FRAME {
+        if ACTIVE_FRAME.release(wparam.0 as u64) {
+            let foreground = unsafe { GetAncestor(GetForegroundWindow(), GA_ROOT) };
+            let visible = unsafe { IsWindowVisible(hwnd) }.as_bool();
+            if visible && foreground != hwnd {
+                // The blur-hide check kept the launcher visible, so draw the
+                // normal inactive appearance now that no auto-hide is pending.
+                unsafe {
+                    let _ = DefWindowProcW(hwnd, WM_NCACTIVATE, WPARAM(0), LPARAM(-1));
+                }
+            }
+        }
+        return LRESULT(0);
     } else if message == WM_NCDESTROY {
         unsafe {
             let _ = RemoveWindowSubclass(hwnd, Some(activation), id);
@@ -205,5 +313,37 @@ mod tests {
             wait.check(Some(2), Some("new".into()), |_| unreachable!()),
             Blur::Keep
         );
+    }
+
+    #[test]
+    fn stale_blur_task_cannot_release_a_newer_hold() {
+        let frame = ActiveFrame::default();
+        let first = frame.begin_blur();
+        let second = frame.begin_blur();
+        assert!(
+            !frame.release(first),
+            "stale task must not release the hold"
+        );
+        assert!(frame.held.load(Ordering::Acquire));
+        assert!(frame.release(second));
+        assert!(!frame.held.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn activation_drops_the_hold_and_skips_the_release() {
+        let frame = ActiveFrame::default();
+        let epoch = frame.begin_blur();
+        frame.activated();
+        assert!(!frame.held.load(Ordering::Acquire));
+        assert!(!frame.release(epoch));
+    }
+
+    #[test]
+    fn held_frame_is_released_only_once() {
+        let frame = ActiveFrame::default();
+        let epoch = frame.begin_blur();
+        assert!(frame.release(epoch));
+        assert!(!frame.release(epoch));
+        assert!(!frame.held.load(Ordering::Acquire));
     }
 }
