@@ -1,0 +1,16 @@
+[
+  { "id": "display", "title": "显示器", "aliases": ["显示设置", "屏幕分辨率", "亮度", "displays"], "extension": "DisplaysExt" },
+  { "id": "sound", "title": "声音", "aliases": ["音量", "声音设置", "麦克风", "音频输出", "sound"], "extension": "Sound" },
+  { "id": "bluetooth", "title": "蓝牙", "aliases": ["蓝牙设备", "bluetooth"], "extension": "Bluetooth" },
+  { "id": "network", "title": "网络", "aliases": ["网络设置", "网络连接", "network"], "extension": "Network" },
+  { "id": "appearance", "title": "外观", "aliases": ["深色模式", "浅色模式", "appearance"], "extension": "Appearance" },
+  { "id": "desktop", "title": "桌面与程序坞", "aliases": ["桌面设置", "程序坞", "desktop", "dock"], "extension": "DesktopSettings" },
+  { "id": "keyboard", "title": "键盘", "aliases": ["输入法", "键盘快捷键", "keyboard"], "extension": "KeyboardSettings" },
+  { "id": "mouse", "title": "鼠标", "aliases": ["鼠标设置", "mouse"], "extension": "MouseExtension" },
+  { "id": "trackpad", "title": "触控板", "aliases": ["触摸板", "手势", "trackpad"], "extension": "TrackpadExtension" },
+  { "id": "notifications", "title": "通知", "aliases": ["通知设置", "notifications"], "extension": "NotificationsSettings" },
+  { "id": "privacy", "title": "隐私与安全性", "aliases": ["隐私设置", "系统权限", "privacy", "security"], "extension": "SecurityPrivacyExtension" },
+  { "id": "accessibility", "title": "辅助功能", "aliases": ["无障碍", "accessibility"], "extension": "AccessibilitySettingsExtension" },
+  { "id": "login", "title": "登录项与扩展", "aliases": ["开机启动", "启动项", "login items"], "extension": "LoginItems" },
+  { "id": "update", "title": "软件更新", "aliases": ["系统更新", "macOS 更新", "software update"], "extension": "SoftwareUpdateSettingsExtension" }
+]

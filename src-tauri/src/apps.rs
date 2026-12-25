@@ -13,6 +13,8 @@ pub(crate) mod cache;
 mod icon_cache;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "macos")]
+pub(crate) use macos::application_name;
 pub(crate) mod monitor;
 
 #[cfg(windows)]

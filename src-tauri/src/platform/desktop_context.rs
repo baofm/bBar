@@ -58,6 +58,17 @@ pub fn request(
         )));
     }
     #[cfg(target_os = "macos")]
+    if matches!(method, "desktop.explorerDirectory" | "desktop.browserUrl") {
+        crate::platform::accessibility::require()?;
+        let target = crate::system_context::current()
+            .ok_or_else(|| Error::new("NOT_FOUND", "原活动窗口已关闭或已变化"))?;
+        return if method == "desktop.explorerDirectory" {
+            explorer_directory(&target)
+        } else {
+            crate::platform::accessibility::browser_url(&target).map(Value::from)
+        };
+    }
+    #[cfg(target_os = "macos")]
     if ["desktop.focusWindow", "desktop.moveWindow"].contains(&method) {
         if !active.permissions.iter().any(|p| p == "input:simulate") {
             return Err(Error::denied());
@@ -77,11 +88,9 @@ pub fn request(
         "当前平台尚未实现此桌面上下文服务",
     ))
 }
-pub(crate) fn explorer_directory(_context: &crate::system_context::WindowContext) -> Result<Value> {
-    Err(Error::new(
-        "UNSUPPORTED",
-        "当前平台尚未实现文件管理器上下文",
-    ))
+#[cfg(target_os = "macos")]
+pub(crate) fn explorer_directory(context: &crate::system_context::WindowContext) -> Result<Value> {
+    crate::platform::accessibility::finder_directory(context).map(Value::String)
 }
 pub fn locale() -> String {
     #[cfg(target_os = "macos")]

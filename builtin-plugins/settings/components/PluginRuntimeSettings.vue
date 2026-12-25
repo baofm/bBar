@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { isMac } from '../../../src/platform'
 import { invoke } from '../../../src/management'
 import { Settings2 } from '@lucide/vue'
 import type { PluginDetails, PluginRuntimeSettings } from '../../../src/types'
@@ -67,7 +68,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', dismiss); do
       <button v-for="option in options" :key="option.key" class="plugin-runtime-option" :class="{ unsupported: !option.supported }" role="switch" :aria-checked="option.supported && details.runtimeSettings[option.key]" :aria-disabled="busy || saving || !option.supported" :title="option.hint" :disabled="busy || !option.supported" @click="toggle(option.key)">
         <span>{{ option.label }}</span><span class="plugin-runtime-switch" aria-hidden="true" />
       </button>
-      <fieldset class="browser-mode" :disabled="busy || saving">
+      <fieldset v-if="!isMac" class="browser-mode" :disabled="busy || saving">
         <legend>与主程序共享浏览器进程</legend>
         <div class="browser-mode-choices">
           <label v-for="choice in ([{ value: 'inherit', label: '默认' }, { value: 'shared', label: '开启' }, { value: 'isolated', label: '关闭' }] as const)" :key="choice.value">

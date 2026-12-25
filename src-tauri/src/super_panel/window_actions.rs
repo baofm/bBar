@@ -15,6 +15,7 @@ pub struct Action {
     pub item: CommandItem,
     executable: PathBuf,
     arguments: Vec<String>,
+    #[cfg(windows)]
     console: bool,
 }
 
@@ -24,8 +25,13 @@ pub fn capture(
     let Some(window) = context.as_mut() else {
         return (None, None, vec![]);
     };
-    #[cfg(windows)]
-    if window.app.eq_ignore_ascii_case("explorer.exe") {
+    #[cfg(any(windows, target_os = "macos"))]
+    if window.app.eq_ignore_ascii_case("explorer.exe")
+        || (cfg!(target_os = "macos")
+            && Path::new(&window.path)
+                .file_name()
+                .is_some_and(|name| name == "Finder"))
+    {
         window.explorer_directory = crate::desktop_context::explorer_directory(window)
             .ok()
             .and_then(|value| value.as_str().map(str::to_owned));
@@ -139,7 +145,50 @@ fn find_program(names: &[&str]) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn directory_actions(directory: &str) -> Vec<Action> {
+    use objc2_app_kit::NSWorkspace;
+    use objc2_foundation::NSString;
+    if !Path::new(directory).is_absolute() || !Path::new(directory).is_dir() {
+        return vec![];
+    }
+    objc2::rc::autoreleasepool(|_| {
+        let workspace = NSWorkspace::sharedWorkspace();
+        [
+            ("terminal", "在终端中打开", "com.apple.Terminal"),
+            (
+                "vscode",
+                "在 Visual Studio Code 中打开",
+                "com.microsoft.VSCode",
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(id, title, bundle)| {
+            let url =
+                workspace.URLForApplicationWithBundleIdentifier(&NSString::from_str(bundle))?;
+            let application = url.path()?.to_string();
+            let path = Path::new(&application);
+            if !path.is_absolute() || !path.is_dir() {
+                return None;
+            }
+            Some(Action {
+                item: CommandItem {
+                    id: format!("panel:window:{id}"),
+                    title: title.into(),
+                    subtitle: directory.into(),
+                    kind: "app".into(),
+                    icon: crate::apps::icon(path).map(Into::into),
+                    keywords: vec![],
+                },
+                executable: "/usr/bin/open".into(),
+                arguments: vec!["-a".into(), application, directory.into()],
+            })
+        })
+        .collect()
+    })
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn directory_actions(_: &str) -> Vec<Action> {
     vec![]
 }
@@ -180,6 +229,18 @@ impl Action {
                 return Ok(());
             }
         }
+        #[cfg(target_os = "macos")]
+        {
+            // Pass the path as one argv element to LaunchServices, never as shell text.
+            let status = std::process::Command::new(&self.executable)
+                .args(&self.arguments)
+                .status()
+                .map_err(|error| format!("{}失败：{error}", self.item.title))?;
+            if !status.success() {
+                return Err(format!("{}失败：{status}", self.item.title));
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
         std::process::Command::new(&self.executable)
             .args(&self.arguments)
             .current_dir(directory)
@@ -259,6 +320,32 @@ impl Action {
         }
         Ok(())
     }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn directory_actions_use_launch_services_and_keep_the_path_as_one_argument() {
+    let root = tempfile::tempdir().unwrap();
+    let directory = root.path().join("目录 & 空格 $HOME");
+    std::fs::create_dir(&directory).unwrap();
+    let path = directory.to_str().unwrap();
+    let actions = directory_actions(path);
+    let terminal = actions
+        .iter()
+        .find(|a| a.item.id == "panel:window:terminal")
+        .unwrap();
+    assert_eq!(terminal.executable, Path::new("/usr/bin/open"));
+    assert_eq!(terminal.arguments.len(), 3);
+    assert_eq!(terminal.arguments[0], "-a");
+    assert_eq!(terminal.arguments[2], path);
+    assert!(
+        selected_directory_actions(path)
+            .iter()
+            .any(|a| a.item.id == "panel:selection:terminal")
+    );
+    std::fs::remove_dir(&directory).unwrap();
+    assert!(terminal.execute(path).is_err());
+    assert!(directory_actions(path).is_empty());
 }
 
 #[cfg(windows)]

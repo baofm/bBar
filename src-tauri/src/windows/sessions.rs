@@ -1283,6 +1283,8 @@ pub(super) fn create_detached_window(
         .center()
         .build()
         .map_err(|e| e.to_string())?;
+    #[cfg(not(windows))]
+    let _ = plugin_id;
     #[cfg(windows)]
     if let Err(error) = super::taskbar::assign(&destination, &app.config().identifier, plugin_id) {
         let _ = destination.destroy();
@@ -1936,32 +1938,56 @@ pub fn on_window_event(window: &Window, event: &tauri::WindowEvent) {
     }
 }
 
+fn blur_blocked(state: &AppState) -> bool {
+    state.window_state.blocked("main")
+        || state.dialog_open.load(std::sync::atomic::Ordering::SeqCst)
+        || !state.store.lock().unwrap().settings.hide_on_blur
+}
+
+#[cfg(not(windows))]
 pub(super) fn hide_after_blur(app: &AppHandle) {
     let app = app.clone();
-    #[cfg(windows)]
+    tauri::async_runtime::spawn(async move {
+        // A WKWebView focus hand-off can briefly deactivate the launcher.
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        let state = app.state::<AppState>();
+        if blur_blocked(&state)
+            || state
+                .active
+                .lock()
+                .unwrap()
+                .values()
+                .any(|page| page.window_label == "main" && page.debugging)
+        {
+            return;
+        }
+        if let Some(window) = app.get_window("main")
+            && window.is_visible().unwrap_or(false)
+            && matches!(window.is_focused(), Ok(false))
+        {
+            let _ = super::hide(&app);
+        }
+    });
+}
+
+#[cfg(windows)]
+pub(super) fn hide_after_blur(app: &AppHandle) {
+    let app = app.clone();
     let epoch = super::focus::begin_blur();
     tauri::async_runtime::spawn(async move {
-        #[cfg(windows)]
         let mut prompt = super::focus::PromptWait::default();
         // A top-level Windows deactivation is enough for the search panel.
         // Keep the grace period for plugin focus changes and native prompts.
-        #[cfg(windows)]
         let mut defer = attached(&app).is_some();
-        #[cfg(not(windows))]
-        let defer = true;
         loop {
             if defer {
                 tokio::time::sleep(Duration::from_millis(150)).await;
             }
-            #[cfg(windows)]
             if !super::focus::current_blur(epoch) {
                 return;
             }
             let state = app.state::<AppState>();
-            if state.window_state.blocked("main")
-                || state.dialog_open.load(std::sync::atomic::Ordering::SeqCst)
-                || !state.store.lock().unwrap().settings.hide_on_blur
-            {
+            if blur_blocked(&state) {
                 break;
             }
             let Some(window) = app
@@ -1977,7 +2003,6 @@ pub(super) fn hide_after_blur(app: &AppHandle) {
             {
                 break;
             }
-            #[cfg(windows)]
             let session = active
                 .iter()
                 .find(|(_, page)| {
@@ -1987,7 +2012,6 @@ pub(super) fn hide_after_blur(app: &AppHandle) {
                 })
                 .map(|(token, _)| token.clone());
             drop(active);
-            #[cfg(windows)]
             {
                 let foreground = super::focus::outside_launcher(&window);
                 // During WM_ACTIVATE the new foreground window may not be set yet.
@@ -2007,10 +2031,6 @@ pub(super) fn hide_after_blur(app: &AppHandle) {
                     super::focus::Blur::Hide => {}
                 }
             }
-            #[cfg(not(windows))]
-            if !window.is_focused().is_ok_and(|focused| !focused) {
-                break;
-            }
             if super::hide(&app).is_ok() {
                 return;
             }
@@ -2018,7 +2038,6 @@ pub(super) fn hide_after_blur(app: &AppHandle) {
         }
         // The launcher stays visible and inactive, so drop the temporary active
         // frame kept during the blur decision and show the normal inactive look.
-        #[cfg(windows)]
         super::focus::release_active_frame(&app, epoch);
     });
 }

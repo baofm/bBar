@@ -7,10 +7,13 @@ struct Capture {
     owner: Option<String>,
     window: Option<String>,
     active: bool,
+    #[cfg(any(windows, test))]
     space_held: bool,
+    #[cfg(any(windows, test))]
     suppress_alt_up: bool,
 }
 
+#[cfg(any(windows, test))]
 impl Capture {
     fn key(&mut self, key: u32, down: bool, repeat: bool, alt: bool) -> (bool, bool) {
         if matches!(key, 0x12 | 0xa4 | 0xa5) {
@@ -45,6 +48,7 @@ impl Capture {
 #[derive(Default)]
 pub struct Recorder(Mutex<Capture>);
 
+#[cfg(windows)]
 pub fn is_recording(app: &AppHandle, token: &str) -> bool {
     let recorder = app.state::<Recorder>();
     let capture = recorder.0.lock().unwrap();

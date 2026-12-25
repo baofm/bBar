@@ -168,7 +168,47 @@ pub fn request(
     }
 }
 
-#[cfg(windows)]
+#[cfg(target_os = "macos")]
+fn check_drag_source(window: &tauri::Window, token: &str) -> Result<()> {
+    use objc2_app_kit::{NSEvent, NSWindow};
+    let state = window.state::<crate::commands::AppState>();
+    if !state
+        .active
+        .lock()
+        .unwrap()
+        .get(token)
+        .is_some_and(|session| {
+            session.visible
+                && session.window_label == window.label()
+                && !session.cancellation.is_cancelled()
+        })
+    {
+        return Err(Error::closed());
+    }
+    // The drag crate synthesizes the AppKit drag event. Require a real press
+    // inside the plugin's foreground window before creating a dragging session.
+    let pointer = window.ns_window().map_err(|_| Error::closed())?;
+    let native = unsafe { &*pointer.cast::<NSWindow>() };
+    let view = native.contentView().ok_or_else(Error::closed)?;
+    let point = view.convertPoint_fromView(native.mouseLocationOutsideOfEventStream(), None);
+    let bounds = view.bounds();
+    if !native.isVisible()
+        || !native.isKeyWindow()
+        || NSEvent::pressedMouseButtons() & 1 == 0
+        || point.x < bounds.origin.x
+        || point.y < bounds.origin.y
+        || point.x >= bounds.origin.x + bounds.size.width
+        || point.y >= bounds.origin.y + bounds.size.height
+    {
+        return Err(Error::new(
+            "STATE_CONFLICT",
+            "请在当前插件窗口内按住鼠标左键拖出文件",
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(any(windows, target_os = "macos"))]
 pub async fn drag_files(
     app: &AppHandle,
     token: &str,
@@ -192,17 +232,49 @@ pub async fn drag_files(
     let sender = std::sync::Arc::new(std::sync::Mutex::new(Some(sender)));
     let callback_sender = sender.clone();
     let cancelled = active.cancellation.clone();
-    app.run_on_main_thread(move||{
-        if cancelled.is_cancelled(){if let Some(sender)=sender.lock().unwrap().take(){let _=sender.send(Err(Error::closed()));}return;}
-        let result=drag::start_drag(&window,drag::DragItem::Files(paths),drag::Image::Raw(include_bytes!("../icons/32x32.png").to_vec()),move|result,position|{if let Some(sender)=callback_sender.lock().unwrap().take(){let _=sender.send(Ok(json!({"dropped":matches!(result,drag::DragResult::Dropped),"x":position.x,"y":position.y})));}},drag::Options::default());
-        if let Err(error)=result&& let Some(sender)=sender.lock().unwrap().take(){let _=sender.send(Err(Error::new("IO_ERROR",error.to_string())));}
-    }).map_err(|e|Error::new("IO_ERROR",e.to_string()))?;
-    let result = receiver.await.map_err(|_| Error::closed())?;
+    #[cfg(target_os = "macos")]
+    let token = token.to_owned();
+    app.run_on_main_thread(move || {
+        let start = || -> Result<()> {
+            if cancelled.is_cancelled() {
+                return Err(Error::closed());
+            }
+            #[cfg(target_os = "macos")]
+            check_drag_source(&window, &token)?;
+            drag::start_drag(
+                &window,
+                drag::DragItem::Files(paths),
+                drag::Image::Raw(include_bytes!("../icons/32x32.png").to_vec()),
+                move |result, position| {
+                    if let Some(sender) = callback_sender.lock().unwrap().take() {
+                        let y = position.y;
+                        #[cfg(target_os = "macos")]
+                        let y = {
+                            // drag 2.1.1 flips AppKit points using a pixel height.
+                            let main = core_graphics::display::CGDisplay::main();
+                            y - main.pixels_high() as i32 + main.bounds().size.height.round() as i32
+                        };
+                        let _ = sender.send(Ok(json!({
+                            "dropped": matches!(result, drag::DragResult::Dropped), "x": position.x, "y": y
+                        })));
+                    }
+                },
+                drag::Options::default(),
+            ).map_err(|error| Error::new("IO_ERROR", error.to_string()))
+        };
+        if let Err(error) = start() && let Some(sender) = sender.lock().unwrap().take() {
+            let _ = sender.send(Err(error));
+        }
+    }).map_err(|e| Error::new("IO_ERROR", e.to_string()))?;
+    let result = tokio::select! {
+        result = receiver => result.map_err(|_| Error::closed())?,
+        _ = active.cancellation.cancelled() => Err(Error::closed()),
+    };
     drop(hold);
     result
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub async fn drag_files(
     _app: &AppHandle,
     _token: &str,
@@ -253,6 +325,7 @@ pub(crate) fn color(value: &Value) -> Result<Value> {
     }
     Ok(json!({"r":rgb&255,"g":(rgb>>8)&255,"b":(rgb>>16)&255}))
 }
+#[cfg(windows)]
 fn integer(value: &Value, name: &str) -> Result<i32> {
     value
         .get(name)

@@ -5,7 +5,7 @@ use crate::{
 use base64::Engine;
 use objc2::rc::autoreleasepool;
 use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSWorkspace};
-use objc2_foundation::{NSArray, NSDictionary, NSString, NSURL};
+use objc2_foundation::{NSArray, NSDictionary, NSFileManager, NSString, NSURL};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
@@ -17,6 +17,11 @@ pub(super) fn roots() -> Vec<(PathBuf, usize, &'static str)> {
     let mut roots = vec![
         (PathBuf::from("/Applications"), 4, "应用程序"),
         (PathBuf::from("/System/Applications"), 4, "系统应用"),
+        (
+            PathBuf::from("/System/Library/CoreServices/Finder.app"),
+            0,
+            "系统应用",
+        ),
         (
             PathBuf::from("/System/Library/CoreServices/Applications"),
             2,
@@ -39,13 +44,50 @@ fn bundle(path: &Path) -> bool {
 }
 
 fn info(path: &Path) -> Option<plist::Dictionary> {
-    plist::Value::from_file(path.join("Contents/Info.plist"))
+    let info = plist::Value::from_file(path.join("Contents/Info.plist"))
         .ok()?
-        .into_dictionary()
+        .into_dictionary()?;
+    // Finder is an application but uses its own historic package type.
+    match text(&info, "CFBundlePackageType")? {
+        "APPL" => Some(info),
+        "FNDR" if text(&info, "CFBundleIdentifier") == Some("com.apple.finder") => Some(info),
+        _ => None,
+    }
 }
 
 fn text<'a>(info: &'a plist::Dictionary, key: &str) -> Option<&'a str> {
     info.get(key)?.as_string().filter(|s| !s.trim().is_empty())
+}
+
+fn display_name(path: &Path, stem: &str, fallback: &str) -> String {
+    // Finder respects the user's preferred localization and hidden extensions.
+    // Unlocalized bundles often just return the filename, including ".app".
+    let name = autoreleasepool(|_| {
+        NSFileManager::defaultManager()
+            .displayNameAtPath(&NSString::from_str(&path.to_string_lossy()))
+            .to_string()
+    });
+    let name = name.strip_suffix(".app").unwrap_or(&name);
+    if name.trim().is_empty() || name == stem {
+        fallback.to_owned()
+    } else {
+        name.to_owned()
+    }
+}
+
+pub(crate) fn application_name(path: &Path) -> Option<String> {
+    if !bundle(path) {
+        return None;
+    }
+    let info = info(path)?;
+    let stem = path.file_stem()?.to_string_lossy();
+    Some(display_name(path, &stem, bundle_name(&info, &stem)))
+}
+
+fn bundle_name<'a>(info: &'a plist::Dictionary, stem: &'a str) -> &'a str {
+    text(info, "CFBundleDisplayName")
+        .or_else(|| text(info, "CFBundleName"))
+        .unwrap_or(stem)
 }
 
 fn discover_in(roots: &[(PathBuf, usize, &str)]) -> Vec<AppEntry> {
@@ -74,18 +116,22 @@ fn discover_in(roots: &[(PathBuf, usize, &str)]) -> Vec<AppEntry> {
             let Some(info) = info(&path) else {
                 continue;
             };
-            if text(&info, "CFBundlePackageType") != Some("APPL") {
-                continue;
-            }
             let id = text(&info, "CFBundleIdentifier").unwrap_or_default();
             if id.starts_with("dev.bbar.") {
                 continue;
             }
             let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-            let title = text(&info, "CFBundleDisplayName")
-                .or_else(|| text(&info, "CFBundleName"))
-                .unwrap_or(&stem)
-                .to_owned();
+            let original = bundle_name(&info, &stem);
+            let title = display_name(&path, &stem, original);
+            let mut keywords = vec![stem.to_string(), id.into()];
+            for name in [Some(original), text(&info, "CFBundleName")]
+                .into_iter()
+                .flatten()
+            {
+                if name != title && !keywords.iter().any(|word| word == name) {
+                    keywords.push(name.to_owned());
+                }
+            }
             // Keep path case: APFS volumes may be case-sensitive, and duplicate
             // installations of the same bundle identifier must remain distinct.
             let hash = format!("{:x}", Sha256::digest(path.as_os_str().as_encoded_bytes()));
@@ -96,7 +142,7 @@ fn discover_in(roots: &[(PathBuf, usize, &str)]) -> Vec<AppEntry> {
                     subtitle: (*source).into(),
                     kind: "app".into(),
                     icon: None,
-                    keywords: vec![stem.into_owned(), id.into()],
+                    keywords,
                 },
                 path,
             });
@@ -227,10 +273,37 @@ mod tests {
     }
 
     #[test]
+    fn finder_is_discoverable_without_indexing_other_core_services() {
+        let root = tempfile::tempdir().unwrap();
+        let finder = app(root.path(), "Finder.app", "com.apple.finder");
+        app(root.path(), "Invisible.app", "test.background");
+        let mut metadata = info(&finder).unwrap();
+        metadata.insert("CFBundlePackageType".into(), "FNDR".into());
+        metadata.insert("CFBundleName".into(), "Alternate".into());
+        plist::Value::Dictionary(metadata)
+            .to_file_xml(finder.join("Contents/Info.plist"))
+            .unwrap();
+        let found = discover_in(&[(finder.clone(), 0, "系统应用")]);
+        assert_eq!(found.len(), 1);
+        let command = &found[0].command;
+        assert_eq!(application_name(&finder).as_ref(), Some(&command.title));
+        assert!(command.keywords.iter().any(|s| s == "Finder"));
+        assert!(command.keywords.iter().any(|s| s == "Alternate"));
+        assert!(application_name(root.path()).is_none());
+        let actions = crate::search::path_actions(finder.to_str().unwrap(), false, "", &[]);
+        assert_eq!(actions[0].command.title, "打开应用");
+        assert_eq!(actions[1].command.title, "在访达中显示");
+    }
+
+    #[test]
     #[ignore = "requires an installed macOS desktop; reads applications and icons only"]
     fn installed_applications_have_readable_icons() {
         let apps = discover();
         assert!(!apps.is_empty());
+        assert!(
+            apps.iter()
+                .any(|app| app.command.keywords.iter().any(|s| s == "com.apple.finder"))
+        );
         let sample = apps
             .iter()
             .find(|app| app.path.starts_with("/System/Applications"))

@@ -215,6 +215,8 @@ async fn dispatch(
 ) -> Result<Value> {
     if [
         "get_snapshot",
+        #[cfg(target_os = "macos")]
+        "get_macos_permissions",
         "get_sessions",
         "get_plugin_details",
         "preview_plugin_diagnostics",
@@ -234,10 +236,6 @@ async fn dispatch(
         .map_err(|error| error.to_string())?;
     }
     match command {
-        #[cfg(target_os = "macos")]
-        "get_macos_permissions" => Ok(
-            serde_json::json!({"screenCapture":crate::platform::screen::allowed(),"accessibility":crate::platform::accessibility::allowed()}),
-        ),
         #[cfg(target_os = "macos")]
         "open_macos_screen_settings" => crate::platform::screen::open_privacy_settings()
             .map(|_| Value::Null)
@@ -942,6 +940,19 @@ fn dispatch_blocking(
 ) -> Result<Value> {
     match command {
         "get_snapshot" => value(crate::commands::get_snapshot(webview.clone(), app.state())),
+        #[cfg(target_os = "macos")]
+        "get_macos_permissions" => {
+            let notifications = if crate::notifications::available() {
+                crate::notifications::authorization_status().unwrap_or("unknown")
+            } else {
+                "unavailable"
+            };
+            Ok(json!({
+                "screenCapture":crate::platform::screen::allowed(),
+                "accessibility":crate::platform::accessibility::allowed(),
+                "notifications":notifications,
+            }))
+        }
         "get_sessions" => value(crate::windows::sessions::get_sessions(
             app.clone(),
             webview.clone(),

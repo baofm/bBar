@@ -146,6 +146,12 @@ mod tests {
         assert!(paths.ends_with("sample.json"));
         let selection = Selection::from_paths(vec![folder]).unwrap();
         let actions = capture(Some(&selection));
+        #[cfg(target_os = "macos")]
+        assert!(
+            actions
+                .iter()
+                .any(|item| item.item.id == "panel:selection:terminal")
+        );
         #[cfg(windows)]
         {
             let action = actions

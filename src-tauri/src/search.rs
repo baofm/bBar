@@ -344,11 +344,17 @@ pub fn path_actions(
     filter: &str,
     records: &[PluginRecord],
 ) -> Vec<SearchResult> {
+    let application = !is_file && crate::paths::is_application(std::path::Path::new(path));
     let mut results = vec![SearchResult {
         source: "本地文件".into(),
         command: CommandItem {
             id: "builtin:open-directory".into(),
-            title: "前往文件夹".into(),
+            title: if application {
+                "在访达中显示"
+            } else {
+                "前往文件夹"
+            }
+            .into(),
             subtitle: path.into(),
             kind: "directory".into(),
             icon: None,
@@ -358,18 +364,27 @@ pub fn path_actions(
         value: Some(path.into()),
         matched_ranges: Vec::new(),
     }];
-    if is_file {
+    if is_file || application {
         results.insert(
             0,
             SearchResult {
                 source: "本地文件".into(),
                 command: CommandItem {
                     id: "builtin:open-file".into(),
-                    title: "打开文件".into(),
+                    title: if application {
+                        "打开应用"
+                    } else {
+                        "打开文件"
+                    }
+                    .into(),
                     subtitle: path.into(),
                     kind: "file".into(),
                     icon: None,
-                    keywords: vec!["file".into(), "openfile".into()],
+                    keywords: if application {
+                        vec!["app".into(), "启动应用".into()]
+                    } else {
+                        vec!["file".into(), "openfile".into()]
+                    },
                 },
                 group: "direct".into(),
                 value: Some(path.into()),

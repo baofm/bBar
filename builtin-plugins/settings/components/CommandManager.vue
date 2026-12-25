@@ -5,7 +5,8 @@ import { listen, type UnlistenFn } from '../../../src/management'
 import { Pencil, Plus, Search, Play, Pin } from '@lucide/vue'
 import CommandIcon from '../../../src/components/CommandIcon.vue'
 import ModalDialog from '../../../src/components/ModalDialog.vue'
-import { shortcutFromEvent } from '../../../src/shortcutKeys'
+import { isMac } from '../../../src/platform'
+import { formatShortcut, shortcutFromEvent } from '../../../src/shortcutKeys'
 import type { CommandItem, CommandPreference, ManagedCommand } from '../../../src/types'
 
 const props = defineProps<{ mode: 'all' | 'shortcuts'; pins: string[] }>()
@@ -89,7 +90,7 @@ onBeforeUnmount(() => { disposed = true; request++; unlisten?.() })
     <div v-if="!rows.length" class="empty-state"><h2>{{ mode === 'all' ? '没有匹配的功能' : '还没有对应的快捷方式' }}</h2><p>{{ mode === 'all' ? '更换关键词或功能来源。' : '点击“添加”，选择需要配置的功能。' }}</p></div>
     <div v-else class="catalog-rows"><article v-for="item in rows" :key="item.command.id" class="catalog-row" :class="{ inactive: !item.available || !item.preference.enabled }">
       <CommandIcon :id="item.command.id" :kind="item.command.kind" :icon="item.command.icon" /><div class="catalog-copy"><strong>{{ item.command.title }}</strong><small>{{ item.source }} · {{ rule(item) }}</small><span v-if="item.preference.aliases.length" class="catalog-aliases">别名：{{ item.preference.aliases.join('、') }}</span><span v-if="!item.available" class="muted">来源已停用</span></div>
-      <kbd v-if="item.preference.shortcut">{{ item.preference.shortcut }}</kbd>
+      <kbd v-if="item.preference.shortcut">{{ formatShortcut(item.preference.shortcut, isMac) }}</kbd>
       <button v-if="mode === 'all'" class="switch" :class="{ checked: item.preference.enabled }" role="switch" :aria-checked="item.preference.enabled" :aria-label="`启用 ${item.command.title}`" :disabled="busy" @click="save(item.command.id, { ...item.preference, enabled: !item.preference.enabled })"><span /></button>
       <button v-if="mode === 'all'" class="icon-button small" :class="{ active: pins.includes(item.command.id) }" :disabled="!item.available || !item.preference.enabled" :title="pins.includes(item.command.id) ? '取消固定' : '固定到搜索框'" @click="emit('pin', item.command, !pins.includes(item.command.id))"><Pin :size="14" /></button>
       <button class="icon-button small" title="配置快捷键与别名" :aria-label="`配置 ${item.command.title}`" :disabled="busy" @click="edit(item)"><Pencil :size="14" /></button>
@@ -97,9 +98,9 @@ onBeforeUnmount(() => { disposed = true; request++; unlisten?.() })
     </article></div>
     <ModalDialog v-if="editing" title="配置快捷方式" :busy="busy" @close="editing = false">
       <div class="catalog-editor"><label>触发功能<select v-model="selected" :disabled="busy" @change="selectCommand"><option v-for="item in commands" :key="item.command.id" :value="item.command.id">{{ item.source }} · {{ item.command.title }}{{ item.trigger.type === 'command' ? '' : '（匹配）' }}</option></select></label>
-      <label>全局快捷键<div class="catalog-key"><input data-shortcut-recorder :value="draft.shortcut ?? ''" placeholder="点击后按下组合键" readonly :disabled="busy" @keydown="recordKey" /><button class="text-button" :disabled="busy" @click="draft.shortcut = null">清除</button></div></label>
+      <label>全局快捷键<div class="catalog-key"><input data-shortcut-recorder :value="formatShortcut(draft.shortcut ?? '', isMac)" placeholder="点击后按下组合键" readonly :disabled="busy" @keydown="recordKey" /><button class="text-button" :disabled="busy" @click="draft.shortcut = null">清除</button></div></label>
       <label>功能别名<textarea v-model="aliases" rows="3" placeholder="每行一个别名" :disabled="busy" /></label>
-      <label v-if="selectedItem?.pluginId">触发时的内容<select v-model="draft.inputMode" :disabled="busy"><option value="clipboard">读取剪贴板</option><option value="selection">自动复制选中内容</option><option value="none">不传入内容</option></select></label>
+      <label v-if="selectedItem?.pluginId">触发时的内容<select v-model="draft.inputMode" :disabled="busy"><option value="clipboard">读取剪贴板</option><option value="selection">{{ isMac ? '读取原窗口的选中文字' : '自动复制选中内容' }}</option><option value="none">不传入内容</option></select></label>
       <p v-if="selectedItem?.trigger.type !== 'command'" class="muted">此功能需要符合匹配规则的输入；快捷键会使用所选内容来源。</p>
       <p v-if="error" class="inline-notice warning" role="alert">{{ error }}</p></div>
       <template #actions><button class="button secondary" :disabled="busy" @click="editing = false">取消</button><button class="button primary" :disabled="busy || !selected" @click="save(selected, { ...draft, aliases: aliases.split(/\r?\n/).map(s => s.trim()).filter(Boolean) })">保存</button></template>

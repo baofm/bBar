@@ -172,6 +172,70 @@ pub fn foreground() -> Option<WindowContext> {
 pub fn valid(context: &WindowContext) -> bool {
     target(context).is_ok()
 }
+
+// Read only the originally captured window's document attribute. A window
+// title, the current selection and a different frontmost window are not URLs.
+fn document(context: &WindowContext, bundles: &[&str]) -> Result<String> {
+    let window = target(context)?;
+    let id = NSRunningApplication::runningApplicationWithProcessIdentifier(context.pid as i32)
+        .and_then(|app| app.bundleIdentifier())
+        .ok_or_else(|| Error::new("NOT_FOUND", "原应用已关闭"))?;
+    if !bundles.contains(&id.to_string().as_str()) {
+        return Err(Error::new("UNSUPPORTED", "原应用不支持此窗口上下文"));
+    }
+    let value = text(window.0, "AXDocument")
+        .map_err(|_| Error::new("UNSUPPORTED", "原窗口未向辅助功能提供文档地址"))?;
+    if value.len() > 65536 {
+        return Err(Error::limit("窗口文档地址过长"));
+    }
+    Ok(value)
+}
+
+fn directory_path(document: &str) -> Result<String> {
+    let path = crate::paths::local_file_url(document)
+        .ok_or_else(|| Error::new("UNSUPPORTED", "访达窗口未提供本地文件夹地址"))?;
+    if !path.is_dir() {
+        return Err(Error::new("NOT_FOUND", "访达文件夹不存在或无法访问"));
+    }
+    // File URLs for directories include a trailing slash, including the root.
+    let path: std::path::PathBuf = path.components().collect();
+    Ok(path.to_string_lossy().into_owned())
+}
+
+pub fn finder_directory(context: &WindowContext) -> Result<String> {
+    directory_path(&document(context, &["com.apple.finder"])?)
+}
+
+fn web_document(value: &str) -> Result<Option<String>> {
+    if value.trim().is_empty() {
+        return Ok(None);
+    }
+    let url = tauri::Url::parse(value)
+        .ok()
+        .filter(|url| {
+            matches!(url.scheme(), "http" | "https")
+                && url.has_host()
+                && url.username().is_empty()
+                && url.password().is_none()
+        })
+        .ok_or_else(|| Error::new("UNSUPPORTED", "原窗口未提供有效的网页地址"))?;
+    Ok(Some(url.into()))
+}
+
+pub fn browser_url(context: &WindowContext) -> Result<Option<String>> {
+    let value = document(
+        context,
+        &[
+            "com.apple.Safari",
+            "com.google.Chrome",
+            "com.microsoft.edgemac",
+            "com.brave.Browser",
+            "org.mozilla.firefox",
+        ],
+    )?;
+    web_document(&value)
+}
+
 pub fn restore(context: &WindowContext) -> Result<()> {
     let window = target(context)?;
     let app = NSRunningApplication::runningApplicationWithProcessIdentifier(context.pid as i32)
@@ -238,6 +302,45 @@ pub fn move_window(context: &WindowContext, value: &serde_json::Value) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn finder_document_must_be_an_existing_local_directory() {
+        assert_eq!(directory_path("file:///").unwrap(), "/");
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("资料 #1");
+        std::fs::create_dir(&path).unwrap();
+        let url = tauri::Url::from_directory_path(&path).unwrap();
+        assert_eq!(
+            directory_path(url.as_str()).unwrap(),
+            path.to_str().unwrap()
+        );
+        std::fs::remove_dir(&path).unwrap();
+        assert_eq!(directory_path(url.as_str()).unwrap_err().code, "NOT_FOUND");
+        for invalid in [
+            "file://other-host/tmp/",
+            "search://recent",
+            "https://example.com",
+            "~",
+        ] {
+            assert_eq!(directory_path(invalid).unwrap_err().code, "UNSUPPORTED");
+        }
+    }
+
+    #[test]
+    fn browser_document_only_exposes_web_urls() {
+        let url = "https://example.org/path?q=1#fragment";
+        assert_eq!(web_document(url).unwrap().as_deref(), Some(url));
+        assert!(web_document("").unwrap().is_none());
+        for invalid in [
+            "about:blank",
+            "file:///tmp",
+            "javascript:alert(1)",
+            "https://user:pass@example.org",
+            "window title",
+        ] {
+            assert!(web_document(invalid).is_err());
+        }
+    }
+
     #[test]
     fn denied_accessibility_never_claims_window_control() {
         if !allowed() {

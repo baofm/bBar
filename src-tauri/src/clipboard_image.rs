@@ -1,10 +1,15 @@
 use crate::sdk::{Error, Result};
-use image::{DynamicImage, ImageDecoder, RgbaImage};
+use image::RgbaImage;
+#[cfg(any(windows, test))]
+use image::{DynamicImage, ImageDecoder};
+#[cfg(any(windows, test))]
 use std::io::Cursor;
 
 pub const MAX_PIXELS: usize = 16 * 1024 * 1024;
+#[cfg(windows)]
 const MAX_CLIPBOARD_BYTES: usize = MAX_PIXELS * 4 + 1024 * 1024;
 
+#[cfg(any(windows, test))]
 fn decode(decoder: impl ImageDecoder) -> Result<RgbaImage> {
     let (width, height) = decoder.dimensions();
     if width == 0 || height == 0 || u64::from(width) * u64::from(height) > MAX_PIXELS as u64 {
@@ -15,6 +20,7 @@ fn decode(decoder: impl ImageDecoder) -> Result<RgbaImage> {
         .map_err(|error| Error::new("IO_ERROR", format!("无法解码剪贴板图片：{error}")))
 }
 
+#[cfg(any(windows, test))]
 fn decode_dib(mut dib: Vec<u8>) -> Result<RgbaImage> {
     if dib.len() < 40 {
         return Err(Error::invalid("剪贴板位图头不完整"));

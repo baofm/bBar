@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatShortcut } from '../../../src/shortcutKeys'
 import { hostPlatform, isMac } from '../../../src/platform'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { invoke } from '../../../src/management'
@@ -11,7 +12,7 @@ import type { PanelPinMove, PanelSettings, PanelTrigger } from '../../../src/sup
 const props = defineProps<{ settings: PanelSettings; busy: boolean; error: string | null }>()
 const emit = defineEmits<{ change: [settings: Partial<PanelSettings>]; preview: [] }>()
 const recording = ref(false)
-const shortcutHint = ref('默认 Alt+Shift+P，超级面板总开关开启时生效。')
+const shortcutHint = ref('')
 const blockedInput = ref('')
 const blockedError = ref('')
 const catalog = ref<CommandItem[]>([])
@@ -147,7 +148,7 @@ onBeforeUnmount(() => {
     <div class="settings-section">
       <h2 class="section-label">总开关</h2>
       <div class="settings-card"><div class="setting-row">
-        <div class="setting-copy"><span>启用超级面板</span><p>关闭后收起面板，鼠标和快捷键均无法唤起；已有配置保留。</p></div>
+        <div class="setting-copy"><span>启用超级面板</span><p>关闭后收起面板并停用唤起方式，保留已有配置。</p></div>
         <button class="switch" :class="{ checked: settings.masterEnabled }" role="switch" :aria-checked="settings.masterEnabled" aria-label="启用超级面板" :disabled="busy" @click="emit('change', { masterEnabled: !settings.masterEnabled })"><span /></button>
       </div></div>
     </div>
@@ -155,31 +156,31 @@ onBeforeUnmount(() => {
     <div class="settings-section">
       <h2 class="section-label">唤起方式</h2>
       <div class="settings-card">
-        <div class="setting-row">
-          <div class="setting-copy"><span>启用鼠标唤起</span><p>{{ hostPlatform?.mouseGestures ? '默认关闭，避免与其他软件的鼠标操作冲突。' : '当前平台暂未支持鼠标唤起，可使用快捷键。' }}</p></div>
+        <div v-if="hostPlatform?.mouseGestures" class="setting-row">
+          <div class="setting-copy"><span>启用鼠标唤起</span><p>默认关闭，避免与其他软件的鼠标操作冲突。</p></div>
           <button class="switch" :class="{ checked: settings.enabled }" role="switch" :aria-checked="settings.enabled" aria-label="启用鼠标唤起" :disabled="busy || !hostPlatform?.mouseGestures" @click="emit('change', { enabled: !settings.enabled })"><span /></button>
         </div>
-        <div class="setting-row">
+        <div v-if="hostPlatform?.mouseGestures" class="setting-row">
           <div class="setting-copy"><label for="panel-trigger">鼠标触发方式</label><p>开启鼠标唤起后使用此操作。</p></div>
           <select id="panel-trigger" class="panel-trigger-select" :value="settings.trigger" :disabled="busy" @change="emit('change', { trigger: ($event.target as HTMLSelectElement).value as PanelTrigger })"><option v-for="trigger in triggers" :key="trigger.value" :value="trigger.value">{{ trigger.label }}</option></select>
         </div>
-        <div v-if="settings.trigger.endsWith('-hold')" class="setting-row">
+        <div v-if="hostPlatform?.mouseGestures && settings.trigger.endsWith('-hold')" class="setting-row">
           <div class="setting-copy"><label for="panel-hold-delay">长按时间</label><p>按住鼠标多久后唤起面板。</p></div>
           <div class="panel-hold-delay"><input id="panel-hold-delay" type="range" min="200" max="1000" step="50" :value="settings.holdDelayMs" :disabled="busy" @change="emit('change', { holdDelayMs: Number(($event.target as HTMLInputElement).value) })" /><output for="panel-hold-delay">{{ settings.holdDelayMs }} ms</output></div>
         </div>
         <div class="setting-row shortcut-row">
-          <div class="setting-copy"><label for="panel-shortcut">全局快捷键</label><p>{{ recording ? '正在等待组合键…' : shortcutHint }}</p></div>
-          <div class="shortcut-field" :class="{ recording }"><Keyboard :size="15" /><input id="panel-shortcut" data-shortcut-recorder :value="settings.shortcut" :disabled="busy" readonly aria-label="录制超级面板快捷键" @focus="recording = true" @blur="recording = false" @keydown="captureShortcut" /></div>
+          <div class="setting-copy"><label for="panel-shortcut">全局快捷键</label><p>{{ recording ? '正在等待组合键…' : shortcutHint || `默认 ${formatShortcut('Alt+Shift+P', isMac)}，超级面板总开关开启时生效。` }}</p></div>
+          <div class="shortcut-field" :class="{ recording }"><Keyboard :size="15" /><input id="panel-shortcut" data-shortcut-recorder :value="formatShortcut(settings.shortcut, isMac)" :disabled="busy" readonly aria-label="录制超级面板快捷键" @focus="recording = true" @blur="recording = false" @keydown="captureShortcut" /></div>
         </div>
       </div>
     </div>
 
     <div class="settings-section">
       <h2 class="section-label">选中内容</h2>
-      <div class="settings-card"><div class="setting-row"><div class="setting-copy"><span>主动读取选中内容</span><p>{{ hostPlatform?.selectionCapture ? '开启时复制原窗口选中内容并恢复剪贴板；关闭时使用当前剪贴板内容。' : '当前平台使用剪贴板内容；选区读取尚未支持。' }}</p></div><button class="switch" :class="{ checked: settings.captureSelection }" role="switch" :aria-checked="settings.captureSelection" aria-label="主动读取选中内容" :disabled="busy || !hostPlatform?.selectionCapture" @click="emit('change', { captureSelection: !settings.captureSelection })"><span /></button></div></div>
+      <div class="settings-card"><div class="setting-row"><div class="setting-copy"><span>主动读取选中内容</span><p>{{ isMac ? '开启后通过辅助功能读取原窗口的选中文字，不更改剪贴板。关闭时使用当前剪贴板内容。' : hostPlatform?.selectionCapture ? '开启时复制原窗口选中内容并恢复剪贴板；关闭时使用当前剪贴板内容。' : '当前平台使用剪贴板内容；选区读取尚未支持。' }}</p></div><button class="switch" :class="{ checked: settings.captureSelection }" role="switch" :aria-checked="settings.captureSelection" aria-label="主动读取选中内容" :disabled="busy || !hostPlatform?.selectionCapture" @click="emit('change', { captureSelection: !settings.captureSelection })"><span /></button></div></div>
     </div>
 
-    <div class="settings-section">
+    <div v-if="hostPlatform?.mouseGestures" class="settings-section">
       <h2 class="section-label">排除应用</h2>
       <div class="settings-card panel-blocked-card">
         <p class="panel-section-description">在这些应用中禁用鼠标唤起。填写应用的进程名，也可以在面板底部屏蔽当前应用。</p>

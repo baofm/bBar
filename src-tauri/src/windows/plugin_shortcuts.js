@@ -4,7 +4,7 @@
     if (event.isComposing || event.repeat || window.__BBAR_WINDOW_TYPE__ !== 'main') return;
     const key = event.code === 'Space' ? 'Space' : event.code.startsWith('Key') ? event.code.slice(3) : event.code.startsWith('Digit') ? event.code.slice(5) : event.key;
     const chord = [event.ctrlKey && 'Ctrl', event.altKey && 'Alt', event.shiftKey && 'Shift', event.metaKey && 'Super', key].filter(Boolean).join('+').toLowerCase();
-    const shortcut = window.__BBAR_DETACH_SHORTCUT__.replace(/Control/gi, 'Ctrl').replace(/(Meta|Win)/gi, 'Super').toLowerCase();
+    const shortcut = window.__BBAR_DETACH_SHORTCUT__.replace(/Control/gi, 'Ctrl').replace(/(Command|Cmd|Meta|Win)/gi, 'Super').toLowerCase();
     if (chord !== shortcut) return;
     event.preventDefault();
     event.stopImmediatePropagation();

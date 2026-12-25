@@ -2,7 +2,7 @@ use crate::{
     models::ActivePlugin,
     sdk::{Error, Result},
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 
 pub fn host(namespace: &str, key: &str, method: &str, value: Option<&str>) -> Result<Value> {
     operation(&format!("bbar/{namespace}/host/{key}"), method, value)
@@ -80,7 +80,7 @@ fn operation(target: &str, method: &str, value: Option<&str>) -> Result<Value> {
                     .to_vec()
                 };
                 CredFree(pointer.cast());
-                Ok(json!(
+                Ok(serde_json::json!(
                     String::from_utf8(data).map_err(|_| Error::new("IO_ERROR", "凭据编码损坏"))?
                 ))
             }

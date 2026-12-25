@@ -42,7 +42,10 @@ pub fn configure(app: &AppHandle) -> Result<()> {
     };
     #[cfg(windows)]
     keyboard::configure(app, double_ctrl)?;
-    #[cfg(not(windows))]
+    // Keep the Windows preference when restoring a backup on macOS.
+    #[cfg(target_os = "macos")]
+    let _ = double_ctrl;
+    #[cfg(not(any(windows, target_os = "macos")))]
     if double_ctrl {
         return Err("双击 Ctrl 唤起目前仅支持 Windows".into());
     }

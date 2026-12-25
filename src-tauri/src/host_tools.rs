@@ -3,7 +3,6 @@ use crate::{
     models::{CommandItem, ExecuteResult},
     storage::Result,
 };
-use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -206,8 +205,10 @@ fn system_action(action: &str) -> Result<()> {
     match action {
         "lock" => unsafe { windows::Win32::System::Shutdown::LockWorkStation() }
             .map_err(|e| e.to_string()),
-        "desktop" => crate::desktop_services::simulate(&json!({"type":"keys","keys":["WIN","D"]}))
-            .map_err(|e| e.to_string()),
+        "desktop" => crate::desktop_services::simulate(
+            &serde_json::json!({"type":"keys","keys":["WIN","D"]}),
+        )
+        .map_err(|e| e.to_string()),
         "shutdown" | "restart" => {
             let root = std::env::var_os("SystemRoot").ok_or("无法定位 Windows 目录")?;
             let status = std::process::Command::new(

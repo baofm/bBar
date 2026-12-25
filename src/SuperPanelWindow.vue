@@ -334,7 +334,7 @@ onBeforeUnmount(() => {
     <footer class="panel-footer">
       <button v-if="page?.windowMatches.length" ref="windowToggle" class="panel-footer-action panel-chrome-action panel-window-toggle" :class="{ active: windowOpen }" :disabled="busy" :aria-expanded="windowOpen" aria-controls="panel-window-matches" aria-label="显示窗口匹配功能" :title="windowOpen ? '收起窗口匹配功能' : '显示窗口匹配功能'" @click="toggleWindowMatches"><Monitor :size="15" /></button>
       <button class="panel-footer-action panel-chrome-action" :inert="windowOpen || undefined" :disabled="busy" title="超级面板设置" @click="act('settings')"><Settings2 :size="13" /><span>设置</span></button>
-      <button class="panel-footer-action panel-chrome-action" :inert="windowOpen || undefined" :disabled="busy || !page?.context.sourceApp" :title="page?.context.sourceApp ? `在 ${page.context.sourceApp} 中屏蔽鼠标唤起` : '当前没有来源应用'" @click="act('block')"><Ban :size="13" /><span>屏蔽此应用</span></button>
+      <button v-if="page?.mouseGestures" class="panel-footer-action panel-chrome-action" :inert="windowOpen || undefined" :disabled="busy || !page.context.sourceApp" :title="page?.context.sourceApp ? `在 ${page.context.sourceApp} 中屏蔽鼠标唤起` : '当前没有来源应用'" @click="act('block')"><Ban :size="13" /><span>屏蔽此应用</span></button>
     </footer>
 
     <div v-if="windowOpen && page" class="panel-window-layer" @click.self="toggleWindowMatches">

@@ -10,6 +10,7 @@ pub(crate) struct KeyboardGesture {
 }
 
 impl KeyboardGesture {
+    #[cfg(windows)]
     pub(crate) fn interrupt(&mut self) {
         self.gesture.interrupt();
     }

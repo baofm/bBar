@@ -242,6 +242,7 @@ pub fn run() {
                 autostart_error: Mutex::new(None),
                 dialog_open: AtomicBool::new(false),
                 quitting: AtomicBool::new(false),
+                #[cfg(windows)]
                 right_drag_active: AtomicBool::new(false),
                 data_dir,
                 development: development::DevelopmentWatch::new(app.handle().clone()),

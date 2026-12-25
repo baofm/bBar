@@ -68,6 +68,7 @@ mod storage;
 mod super_panel;
 mod system_context;
 mod system_plugins;
+#[cfg_attr(target_os = "macos", path = "platform/system_settings.rs")]
 mod system_settings;
 mod tray_menu;
 mod updater;

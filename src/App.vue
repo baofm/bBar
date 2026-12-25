@@ -937,6 +937,7 @@ function isOverSearchText(input: HTMLInputElement, clientX: number) {
 
 function startDrag(event: MouseEvent) {
   if (!desktop || (event.button !== 0 && event.button !== 2)) return
+  if (isMac.value && (event.button === 2 || event.ctrlKey)) return
   const target = event.target as Element
   if (target.closest('button, a')) return
   if (target.closest('.search-field')) {

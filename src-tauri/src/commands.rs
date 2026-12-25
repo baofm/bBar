@@ -57,6 +57,7 @@ pub struct AppState {
     pub autostart_error: Mutex<Option<String>>,
     pub dialog_open: AtomicBool,
     pub quitting: AtomicBool,
+    #[cfg(windows)]
     pub right_drag_active: AtomicBool,
     pub data_dir: PathBuf,
     pub development: development::DevelopmentWatch,
@@ -441,12 +442,13 @@ pub(crate) async fn execute_command(
             let open_file = id == "builtin:open-file";
             tauri::async_runtime::spawn_blocking(move || {
                 let target = paths::resolve(&query).ok_or("文件或文件夹不存在或无法访问")?;
+                let launchable = target.is_file || paths::is_application(&target.path);
                 if open_file {
-                    if !target.is_file {
+                    if !launchable {
                         return Err("目标不是文件".into());
                     }
                     apps::open(&target.path)
-                } else if target.is_file {
+                } else if launchable {
                     apps::reveal_file(&target.path)
                 } else {
                     apps::open(&target.path)
@@ -490,6 +492,9 @@ pub(crate) async fn execute_command(
         }
         _ if id.starts_with("system:settings:") => {
             let target = system_settings::target(&id)?;
+            #[cfg(target_os = "macos")]
+            launch_external(&app, move || system_settings::open(target)).await?;
+            #[cfg(not(target_os = "macos"))]
             launch_external(&app, move || apps::open(&target)).await?;
         }
         _ if id.starts_with("app:") => {

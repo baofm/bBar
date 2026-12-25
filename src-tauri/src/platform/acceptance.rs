@@ -51,6 +51,11 @@ async fn run(app: &AppHandle) -> Result<Value> {
     if snapshot["platform"]["os"] != "macos" {
         return Err(format!("Snapshot IPC failed: {snapshot}"));
     }
+    evaluate(&main, "window.__macPath = null; window.__TAURI_INTERNALS__.invoke('search_commands', {query:'file:///System/Library/CoreServices/Finder.app'}).then(rows => window.__macPath = rows.map(row => row.title), e => window.__macPath = {error:String(e)}); true").await?;
+    let finder = wait_js(&main, "window.__macPath").await?;
+    if finder[0] != "打开应用" || finder[1] != "在访达中显示" {
+        return Err(format!("Finder path actions missing: {finder}"));
+    }
     wait_js(
         &main,
         "document.querySelector('.brand-button:not(:disabled)') !== null",
@@ -98,6 +103,14 @@ async fn run(app: &AppHandle) -> Result<Value> {
         .starts_with("macos-")
     {
         return Err(format!("Plugin IPC failed: {capabilities}"));
+    }
+    let features = capabilities["features"]
+        .as_array()
+        .ok_or("missing plugin features")?;
+    for feature in ["desktop.context", "desktop.drag", "desktop.notifications"] {
+        if !features.iter().any(|value| value == feature) {
+            return Err(format!("missing plugin capability: {feature}"));
+        }
     }
     for _ in 0..100 {
         let ready = app
@@ -166,7 +179,7 @@ async fn run(app: &AppHandle) -> Result<Value> {
     }).await.map_err(|e| e.to_string())?;
     let native = backend(app).await?;
     Ok(
-        json!({"snapshot":snapshot,"capabilities":capabilities,"settings":true,"detachState":retained,"hideRestoreState":reattached,"services":services,"native":native,"appearance":{"main":main_appearance,"detached":detached_appearance,"resized":resized_appearance,"controls":material_controls}}),
+        json!({"snapshot":snapshot,"finderPathActions":finder,"capabilities":capabilities,"settings":true,"detachState":retained,"hideRestoreState":reattached,"services":services,"native":native,"appearance":{"main":main_appearance,"detached":detached_appearance,"resized":resized_appearance,"controls":material_controls}}),
     )
 }
 
@@ -177,6 +190,7 @@ async fn check_material_controls(
     window: &tauri::Window,
 ) -> Result<Value> {
     wait_js(page, "document.querySelector('#acrylic-transparency') && !document.querySelector('#acrylic-transparency').disabled").await?;
+    wait_js(page, "document.querySelectorAll('.permission-row').length === 3 && !document.querySelector('[aria-label=\"双击 Ctrl 唤起\"]') && !document.querySelector('[aria-label=\"插件共享主程序浏览器进程\"]') && document.querySelector('#detach-shortcut')?.value === '⌘ D'").await?;
     let material = evaluate(page, "document.documentElement.dataset.material").await?;
     if material != "vibrancy" {
         return Err(format!("unexpected Mac material: {material}"));
@@ -264,6 +278,8 @@ async fn check_material_controls(
         let store = state.store.lock().unwrap();
         if store.settings.acrylic_transparency != original_windows_tint
             || store.settings.macos_transparency.is_some()
+            || !store.settings.double_ctrl
+            || !store.settings.super_panel.enabled
         {
             return Err("platform transparency preferences were mixed or reset failed".into());
         }

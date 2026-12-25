@@ -14,9 +14,20 @@ const props = defineProps<{ settings: Settings; shortcutError: string | null; au
 const emit = defineEmits<{ change: [settings: Partial<Settings>]; previewTransparency: [value: number | undefined] }>()
 const screenAllowed = ref<boolean>()
 const accessibilityAllowed = ref<boolean>()
+const notificationLabels = {
+  undetermined: '尚未询问', denied: '未允许', authorized: '已允许', provisional: '静默投递',
+  ephemeral: '临时允许', unavailable: '请从应用包启动', unknown: '无法读取',
+}
+const notifications = ref<keyof typeof notificationLabels>()
 const permissionError = ref('')
 async function refreshPermissions() {
-  try { const status = await invoke<{screenCapture: boolean; accessibility: boolean}>('get_macos_permissions'); screenAllowed.value = status.screenCapture; accessibilityAllowed.value = status.accessibility; permissionError.value = '' }
+  try {
+    const status = await invoke<{ screenCapture: boolean; accessibility: boolean; notifications: keyof typeof notificationLabels }>('get_macos_permissions')
+    screenAllowed.value = status.screenCapture
+    accessibilityAllowed.value = status.accessibility
+    notifications.value = status.notifications
+    permissionError.value = ''
+  }
   catch (error) { permissionError.value = String(error) }
 }
 async function openScreenSettings() {
@@ -42,6 +53,7 @@ async function refreshBrowser() {
   } catch (cause) { if (!disposed) browserError.value = String(cause) }
 }
 onMounted(async () => {
+  if (isMac.value) return
   await refreshBrowser()
   for (const event of ['catalog-changed', 'settings-changed', 'browser-cleanup-changed']) {
     const unlisten = await listen(event, refreshBrowser)
@@ -141,7 +153,7 @@ function captureShortcut(event: KeyboardEvent) {
   <section class="settings-page">
     <div class="page-heading"><div><h1>通用设置</h1><p>调整外观、快捷键、窗口行为与插件运行偏好。</p></div></div>
 
-    <div class="settings-section">
+    <div v-if="!isMac" class="settings-section">
       <h2 class="section-label">插件运行</h2>
       <div class="settings-card">
         <div class="setting-row">
@@ -163,6 +175,9 @@ function captureShortcut(event: KeyboardEvent) {
         <div class="setting-row permission-row">
           <div class="setting-copy"><span>辅助功能权限：{{ accessibilityAllowed === undefined ? '正在读取' : accessibilityAllowed ? '已允许' : '未允许' }}</span><p>前台窗口、选中文字及模拟输入需要此权限。选区读取仅支持提供辅助功能文本的应用，失败时可手动复制后唤起。</p></div>
           <div class="permission-actions"><button class="text-button" @click="openAccessibilitySettings">打开系统设置</button></div>
+        </div>
+        <div class="setting-row permission-row">
+          <div class="setting-copy"><span>通知权限：{{ notifications ? notificationLabels[notifications] : '正在读取' }}</span><p>首次发送通知时 macOS 会询问是否允许，之后可在系统设置的“通知”中更改。</p></div>
         </div>
       </div>
     </div>

@@ -132,6 +132,8 @@ fn features_for(windows: bool) -> Vec<&'static str> {
                         "input.window",
                         "input.simulate",
                         "desktop.paste",
+                        "desktop.drag",
+                        "desktop.context",
                     ]
                     .contains(feature))
         })
@@ -162,6 +164,13 @@ mod tests {
         }
         assert_eq!(features_for(true), FEATURES);
         assert_eq!(mac.contains(&"credentials.os"), cfg!(target_os = "macos"));
+        for feature in ["desktop.drag", "desktop.context"] {
+            assert_eq!(
+                mac.contains(&feature),
+                cfg!(target_os = "macos"),
+                "{feature}"
+            );
+        }
     }
 }
 

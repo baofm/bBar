@@ -142,12 +142,19 @@ fn center() -> Result<Retained<UNUserNotificationCenter>> {
     Ok(UNUserNotificationCenter::currentNotificationCenter())
 }
 
-pub fn authorization_status() -> Result<String> {
+pub fn authorization_status() -> Result<&'static str> {
     let center = center()?;
     let (tx, rx) = std::sync::mpsc::channel();
     let callback = RcBlock::new(move |settings: std::ptr::NonNull<UNNotificationSettings>| {
         let status = unsafe { settings.as_ref() }.authorizationStatus();
-        let _ = tx.send(format!("{status:?}"));
+        let _ = tx.send(match status {
+            UNAuthorizationStatus::NotDetermined => "undetermined",
+            UNAuthorizationStatus::Denied => "denied",
+            UNAuthorizationStatus::Authorized => "authorized",
+            UNAuthorizationStatus::Provisional => "provisional",
+            UNAuthorizationStatus::Ephemeral => "ephemeral",
+            _ => "unknown",
+        });
     });
     center.getNotificationSettingsWithCompletionHandler(&callback);
     rx.recv_timeout(Duration::from_secs(5))

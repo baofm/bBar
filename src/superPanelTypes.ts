@@ -23,6 +23,7 @@ export interface PanelContext {
 }
 
 export interface PanelView {
+  mouseGestures: boolean
   revision: number
   context: PanelContext
   pinned: CommandItem[]

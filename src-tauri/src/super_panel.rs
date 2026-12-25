@@ -223,6 +223,7 @@ pub struct Context {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PanelView {
+    mouse_gestures: bool,
     revision: u64,
     context: Context,
     pinned: Vec<CommandItem>,
@@ -378,7 +379,16 @@ async fn open(
                 Err(error) => (Payload::default(), Some(error)),
             }
         } else {
-            (Payload::default(), None)
+            #[cfg(target_os = "macos")]
+            let notice = Some(
+                crate::platform::accessibility::require()
+                    .err()
+                    .map(|error| error.message)
+                    .unwrap_or_else(|| "当前窗口未提供选中文字，可切换到剪贴板模式".into()),
+            );
+            #[cfg(not(target_os = "macos"))]
+            let notice = None;
+            (Payload::default(), notice)
         }
     } else {
         match input::clipboard() {
@@ -531,6 +541,7 @@ fn view(app: &AppHandle) -> Result<PanelView> {
         ("none", "超级面板".into(), None)
     };
     Ok(PanelView {
+        mouse_gestures: cfg!(windows),
         revision: session.revision,
         context: Context {
             kind,
@@ -888,7 +899,7 @@ pub fn super_panel_action(app: AppHandle, webview: Webview, action: String) -> R
             )
             .map_err(|e| e.to_string())?;
         }
-        "block" => {
+        "block" if cfg!(windows) => {
             let panel_state = app.state::<PanelState>();
             let _mutation = panel_state.mutation.lock().unwrap();
             let source = session

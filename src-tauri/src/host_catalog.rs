@@ -349,6 +349,8 @@ fn make_entry(path: PathBuf) -> Result<CustomLaunch> {
     .unwrap_or(path.as_os_str())
     .to_string_lossy()
     .into_owned();
+    #[cfg(target_os = "macos")]
+    let name = crate::apps::application_name(&path).unwrap_or(name);
     #[cfg(windows)]
     let identity_path = path_text.to_lowercase();
     #[cfg(not(windows))]

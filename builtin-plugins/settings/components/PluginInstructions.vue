@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { formatShortcut } from '../../../src/shortcutKeys'
+import { isMac } from '../../../src/platform'
 import { invoke } from '../../../src/management'
 import { Check, ChevronDown, CircleAlert, ListFilter, LoaderCircle, Pencil, Pin, Play, RotateCw, Search, X } from '@lucide/vue'
 import type { InstructionTrigger, InstructionView, PluginInfo } from '../../../src/types'
@@ -230,7 +232,7 @@ function recordShortcut(event: KeyboardEvent) {
   if (event.key === 'Backspace' || event.key === 'Delete') { routingDraft.value.shortcut = ''; return }
   if (['Control', 'Alt', 'Shift', 'Meta'].includes(event.key)) return
   const modifiers = [event.ctrlKey && 'Ctrl', event.altKey && 'Alt', event.shiftKey && 'Shift', event.metaKey && 'Super'].filter(Boolean)
-  if (!modifiers.length) { actionError.value = '快捷键需包含 Ctrl、Alt、Shift 或 Win 修饰键。'; return }
+  if (!modifiers.length) { actionError.value = isMac.value ? '请搭配 Control、Option、Shift 或 Command 键。' : '快捷键需包含 Ctrl、Alt、Shift 或 Win 修饰键。'; return }
   const key = event.code.startsWith('Key') ? event.code.slice(3) : event.code.startsWith('Digit') ? event.code.slice(5) : event.key === ' ' ? 'Space' : event.key
   routingDraft.value.shortcut = [...modifiers, key].join('+')
   actionError.value = ''
@@ -289,7 +291,7 @@ onBeforeUnmount(() => { disposed = true; revision += 1; emit('activity', false) 
           </div>
           <div v-if="authorCommands(instruction).length" class="instruction-words"><span>命令词</span><div><code v-for="command in authorCommands(instruction)" :key="command">{{ command }}</code></div></div>
           <div v-if="instruction.aliases.length" class="instruction-words"><span>别名</span><div><code v-for="alias in instruction.aliases" :key="alias">{{ alias }}</code></div></div>
-          <div v-if="instruction.shortcut || instruction.panel" class="instruction-words"><span>入口</span><div><code v-if="instruction.shortcut">{{ instruction.shortcut }}</code><span v-if="instruction.panel">已固定到超级面板</span></div></div>
+          <div v-if="instruction.shortcut || instruction.panel" class="instruction-words"><span>入口</span><div><code v-if="instruction.shortcut">{{ formatShortcut(instruction.shortcut, isMac) }}</code><span v-if="instruction.panel">已固定到超级面板</span></div></div>
           <p v-if="instruction.trigger.type !== 'command'" class="instruction-requirement">{{ inputRequirement(instruction.trigger) }}</p>
           <details v-if="instruction.trigger.type !== 'command'" class="instruction-rules"><summary>匹配规则<ChevronDown :size="13" /></summary><dl><div v-for="rule in ruleDetails(instruction.trigger)" :key="rule.label"><dt>{{ rule.label }}</dt><dd><code v-if="rule.code">{{ rule.value }}</code><span v-else>{{ rule.value }}</span></dd></div></dl></details>
           <form v-if="editingId === instruction.commandId" class="instruction-alias-editor" @submit.prevent="saveAliases">
@@ -305,7 +307,7 @@ onBeforeUnmount(() => { disposed = true; revision += 1; emit('activity', false) 
             <button class="button ghost compact" :title="inputRequirement(instruction.trigger) || '打开此指令'" :disabled="locked || !!editingId || !plugin.enabled || !!plugin.issue || !instruction.enabled || instruction.trigger.type !== 'command'" @click="openInstruction(instruction)"><Play :size="12" />打开</button>
           </div>
           <form v-if="routingId === instruction.commandId" class="instruction-routing-editor" @submit.prevent="saveRouting">
-            <label>快捷键<input data-shortcut-recorder :value="routingDraft.shortcut" placeholder="按下组合键，Delete 清除" autocomplete="off" :disabled="locked" @keydown="recordShortcut" /></label>
+            <label>快捷键<input data-shortcut-recorder :value="formatShortcut(routingDraft.shortcut, isMac)" readonly placeholder="按下组合键，Delete 清除" autocomplete="off" :disabled="locked" @keydown="recordShortcut" /></label>
             <label class="routing-checkbox"><input v-model="routingDraft.panel" type="checkbox" :disabled="locked" />显示在超级面板</label>
             <label>匹配顺序<input v-model.number="routingDraft.order" type="number" step="1" :disabled="locked" /></label>
             <label>快捷键内容来源<select v-model="routingDraft.inputMode" :disabled="locked"><option value="clipboard">当前剪贴板</option><option value="selection">原窗口的选中文字</option><option value="none">不读取内容</option></select></label>
